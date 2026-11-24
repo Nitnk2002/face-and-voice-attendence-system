@@ -16,7 +16,6 @@ import {
   UserCheck,
   FileCheck2,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { getApiUrl, getAuthHeaders } from "@/lib/api";
 import { WavRecorder } from "@/lib/audioRecorder";
 import { AppLogo } from "@/components/ui/AppLogo";
@@ -215,16 +214,15 @@ export default function JoinClassPage() {
     }
 
     try {
-      const { data, error } = await supabase
-        .from("classes")
-        .select("id, class_name, join_code")
-        .eq("join_code", joinCode.trim().toUpperCase())
-        .single();
-
-      if (error || !data) {
+      const codeRes = await fetch(
+        getApiUrl(`/api/v1/enrollment/validate-code?code=${encodeURIComponent(joinCode.trim().toUpperCase())}`),
+        { headers: getAuthHeaders(), credentials: "include" }
+      );
+      if (!codeRes.ok) {
         setErrorMessage("Invalid join code. Please confirm the code with your instructor.");
         return;
       }
+      const data = await codeRes.json();
 
       setClassData(data);
 

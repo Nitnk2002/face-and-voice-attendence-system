@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Building2, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -23,14 +23,10 @@ export default function NewClassroomPage() {
 
   const fetchTeachers = async () => {
     try {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, name, email")
-        .eq("role", "teacher")
-        .order("name", { ascending: true });
-      if (!error && data) {
-        setTeachers(data);
-      }
+      const res = await authFetch("/api/v1/admin/users?role=teacher");
+      if (!res.ok) return;
+      const data = await res.json();
+      setTeachers(data.users || []);
     } catch {
       // Fallback
     }
@@ -44,13 +40,19 @@ export default function NewClassroomPage() {
     setErrorMsg("");
 
     try {
-      const { error } = await supabase.from("classes").insert({
-        class_name: className.trim(),
-        join_code: joinCode.trim().toUpperCase(),
-        teacher_id: teacherId ? teacherId : null,
+      const res = await authFetch("/api/v1/admin/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          class_name: className.trim(),
+          join_code: joinCode.trim().toUpperCase(),
+          teacher_id: teacherId ? teacherId : null,
+        }),
       });
-
-      if (error) throw error;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to create classroom.");
+      }
       router.push("/admin/classes");
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to create classroom.");

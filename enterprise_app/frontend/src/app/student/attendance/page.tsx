@@ -2,20 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { History, CheckCircle2, Clock4, Filter } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
-
-function decodeJwtPayload(token: string): Record<string, any> | null {
-  try {
-    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(base64));
-  } catch {
-    return null;
-  }
-}
 
 export default function StudentAttendancePage() {
   const [records, setRecords] = useState<any[]>([]);
@@ -24,53 +15,17 @@ export default function StudentAttendancePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-    const payload = decodeJwtPayload(token);
-    if (payload?.sub) {
-      fetchStudentAttendance(payload.sub);
-    }
+    fetchStudentAttendance();
   }, []);
 
-  const fetchStudentAttendance = async (userId: string) => {
+  const fetchStudentAttendance = async () => {
     setLoading(true);
     try {
-      // 1. Fetch student's enrolled classes
-      const { data: enrollments } = await supabase
-        .from("enrollments")
-        .select("class_id, classes ( id, class_name )")
-        .eq("student_id", userId);
-
-      const classList = (enrollments || []).map((e: any) => e.classes).filter(Boolean);
-      setClasses(classList);
-
-      // 2. Fetch all attendance records
-      const { data: recs } = await supabase
-        .from("attendance_records")
-        .select(`
-          id,
-          method,
-          marked_at,
-          attendance_sessions (
-            id,
-            class_id,
-            date,
-            classes ( class_name )
-          )
-        `)
-        .eq("student_id", userId)
-        .order("marked_at", { ascending: false });
-
-      const formatted = (recs || []).map((r: any) => ({
-        id: r.id,
-        method: r.method,
-        markedAt: r.marked_at,
-        classId: r.attendance_sessions?.class_id || "",
-        className: r.attendance_sessions?.classes?.class_name || "Course",
-        date: r.attendance_sessions?.date || new Date(r.marked_at).toLocaleDateString(),
-      }));
-
-      setRecords(formatted);
+      const res = await authFetch("/api/v1/portal/student/attendance");
+      if (!res.ok) return;
+      const data = await res.json();
+      setClasses(data.classes || []);
+      setRecords(data.records || []);
     } catch {
       // Fallback
     } finally {

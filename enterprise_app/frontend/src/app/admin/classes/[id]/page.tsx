@@ -4,7 +4,7 @@ import React, { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Building2, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -31,27 +31,13 @@ export default function EditClassroomPage({ params }: PageProps) {
   const fetchClassData = async () => {
     setFetching(true);
     try {
-      const [classRes, teachersRes] = await Promise.all([
-        supabase
-          .from("classes")
-          .select("id, class_name, join_code, teacher_id")
-          .eq("id", id)
-          .single(),
-        supabase
-          .from("users")
-          .select("id, name, email")
-          .eq("role", "teacher")
-          .order("name", { ascending: true }),
-      ]);
-
-      if (classRes.error || !classRes.data) throw classRes.error;
-      setClassName(classRes.data.class_name);
-      setJoinCode(classRes.data.join_code);
-      setTeacherId(classRes.data.teacher_id || "");
-
-      if (!teachersRes.error && teachersRes.data) {
-        setTeachers(teachersRes.data);
-      }
+      const res = await authFetch(`/api/v1/admin/classes/${id}`);
+      if (!res.ok) throw new Error("Failed to load classroom.");
+      const data = await res.json();
+      setClassName(data.classroom.class_name);
+      setJoinCode(data.classroom.join_code);
+      setTeacherId(data.classroom.teacher_id || "");
+      setTeachers(data.teachers || []);
     } catch {
       setErrorMsg("Failed to load classroom details.");
     } finally {
@@ -66,16 +52,19 @@ export default function EditClassroomPage({ params }: PageProps) {
     setSuccessMsg("");
 
     try {
-      const { error } = await supabase
-        .from("classes")
-        .update({
+      const res = await authFetch(`/api/v1/admin/classes/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           class_name: className.trim(),
           join_code: joinCode.trim().toUpperCase(),
           teacher_id: teacherId ? teacherId : null,
-        })
-        .eq("id", id);
-
-      if (error) throw error;
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not update classroom.");
+      }
 
       setSuccessMsg("Classroom updated successfully.");
       setTimeout(() => {

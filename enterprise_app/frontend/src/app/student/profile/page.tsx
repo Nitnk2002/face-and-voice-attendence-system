@@ -2,19 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { User, Lock, ShieldCheck, CheckCircle2, AlertCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
-
-function decodeJwtPayload(token: string): Record<string, any> | null {
-  try {
-    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(base64));
-  } catch {
-    return null;
-  }
-}
 
 export default function StudentProfilePage() {
   const [profile, setProfile] = useState<any>({ name: "", email: "", roll: "" });
@@ -28,23 +18,16 @@ export default function StudentProfilePage() {
   const [passwordError, setPasswordError] = useState("");
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-    const payload = decodeJwtPayload(token);
-    if (payload?.sub) {
-      fetchProfile(payload.sub);
-    }
+    fetchProfile();
   }, []);
 
-  const fetchProfile = async (userId: string) => {
+  const fetchProfile = async () => {
     setLoading(true);
     try {
-      const { data: user } = await supabase
-        .from("users")
-        .select("name, email, custom_id")
-        .eq("id", userId)
-        .single();
-
+      const res = await authFetch("/api/v1/auth/me");
+      if (!res.ok) return;
+      const data = await res.json();
+      const user = data.user;
       if (user) {
         setProfile({
           name: user.name,

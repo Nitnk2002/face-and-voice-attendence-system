@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, CalendarCheck, Clock4, ScanFace, ArrowRight, ExternalLink } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -20,38 +20,10 @@ export default function SessionsListPage() {
   const fetchSessions = async () => {
     setLoading(true);
     try {
-      // 1. Fetch sessions with class info
-      const { data: sList } = await supabase
-        .from("attendance_sessions")
-        .select("id, class_id, date, is_active, created_at")
-        .order("created_at", { ascending: false });
-
-      const list = sList || [];
-
-      // Fetch class names and record counts
-      const enriched = await Promise.all(
-        list.map(async (sess: any) => {
-          const { data: cls } = await supabase
-            .from("classes")
-            .select("class_name, join_code")
-            .eq("id", sess.class_id)
-            .single();
-
-          const { count } = await supabase
-            .from("attendance_records")
-            .select("*", { count: "exact", head: true })
-            .eq("session_id", sess.id);
-
-          return {
-            ...sess,
-            className: cls?.class_name || "General Course",
-            joinCode: cls?.join_code || "—",
-            presentCount: count || 0,
-          };
-        })
-      );
-
-      setSessions(enriched);
+      const res = await authFetch("/api/v1/portal/sessions");
+      if (!res.ok) return;
+      const data = await res.json();
+      setSessions(data.sessions || []);
     } catch {
       // Fallback
     } finally {

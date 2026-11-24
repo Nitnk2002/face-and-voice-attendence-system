@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Layers, Users, Search, ArrowRight, ExternalLink } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -26,28 +26,10 @@ export default function ClassroomsPage() {
   const fetchClasses = async () => {
     setLoading(true);
     try {
-      const { data: classList } = await supabase
-        .from("classes")
-        .select("id, class_name, join_code, created_at");
-
-      const list = classList || [];
-
-      // Fetch student counts for each class
-      const classesWithCounts = await Promise.all(
-        list.map(async (c: any) => {
-          const { count } = await supabase
-            .from("enrollments")
-            .select("*", { count: "exact", head: true })
-            .eq("class_id", c.id);
-
-          return {
-            ...c,
-            studentCount: count || 0,
-          };
-        })
-      );
-
-      setClasses(classesWithCounts);
+      const res = await authFetch("/api/v1/portal/classes");
+      if (!res.ok) return;
+      const data = await res.json();
+      setClasses(data.classes || []);
     } catch {
       // Fallback
     } finally {
@@ -61,19 +43,21 @@ export default function ClassroomsPage() {
 
     setIsCreating(true);
     try {
-      const code = "CS-" + Math.floor(100 + Math.random() * 900);
-      const { error } = await supabase.from("classes").insert({
-        class_name: newClassName.trim(),
-        join_code: code,
+      const res = await authFetch("/api/v1/portal/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_name: newClassName.trim() }),
       });
-
-      if (error) throw error;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not create class.");
+      }
 
       setIsModalOpen(false);
       setNewClassName("");
       await fetchClasses();
-    } catch {
-      alert("Could not create class.");
+    } catch (err: any) {
+      alert(err.message || "Could not create class.");
     } finally {
       setIsCreating(false);
     }

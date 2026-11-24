@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { StatCard } from "@/components/ui/StatCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -82,11 +83,10 @@ export default function TeacherDashboard() {
   const fetchClassList = async (selectCid?: string) => {
     setLoading(true);
     try {
-      const { data: classes } = await supabase
-        .from("classes")
-        .select("id, class_name, join_code, teacher_id");
-
-      const list = classes || [];
+      const res = await authFetch("/api/v1/portal/classes");
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = data.classes || [];
       setClassList(list);
 
       if (list.length > 0) {
@@ -111,50 +111,30 @@ export default function TeacherDashboard() {
 
   const fetchStudentsForClass = async (cid: string) => {
     try {
-      const { data: enrollments } = await supabase
-        .from("enrollments")
-        .select("student_id")
-        .eq("class_id", cid);
+      const res = await authFetch(`/api/v1/portal/classes/${cid}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const userData = data.students || [];
+      const records = data.latest_session_records || [];
 
-      if (!enrollments || enrollments.length === 0) {
+      if (userData.length === 0) {
         setStudents([]);
         setTotalStudents(0);
         setPresentCount(0);
         return;
       }
 
-      const sIds = enrollments.map((e) => e.student_id);
-      const { data: userData } = await supabase
-        .from("users")
-        .select("id, name, email, custom_id")
-        .in("id", sIds);
-
-      // Check current day's active session
-      const { data: sessions } = await supabase
-        .from("attendance_sessions")
-        .select("id")
-        .eq("class_id", cid)
-        .order("created_at", { ascending: false })
-        .limit(1);
-
-      let markedMap: Record<string, string> = {};
-      if (sessions && sessions.length > 0) {
-        const { data: records } = await supabase
-          .from("attendance_records")
-          .select("student_id, marked_at")
-          .eq("session_id", sessions[0].id);
-
-        if (records) {
-          records.forEach((r) => {
-            markedMap[r.student_id] = new Date(r.marked_at).toLocaleTimeString([], {
+      const markedMap: Record<string, string> = {};
+      records.forEach((r: any) => {
+        markedMap[r.student_id] = r.marked_at
+          ? new Date(r.marked_at).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
-            });
-          });
-        }
-      }
+            })
+          : "Present";
+      });
 
-      const formatted = (userData || []).map((u) => ({
+      const formatted = userData.map((u: any) => ({
         id: u.id,
         name: u.name,
         email: u.email,
@@ -163,7 +143,7 @@ export default function TeacherDashboard() {
         time: markedMap[u.id] || "—",
       }));
 
-      formatted.sort((a, b) => {
+      formatted.sort((a: any, b: any) => {
         if (a.status !== b.status) return a.status === "Pending" ? -1 : 1;
         return a.name.localeCompare(b.name);
       });
@@ -182,25 +162,24 @@ export default function TeacherDashboard() {
 
     setIsCreating(true);
     try {
-      const code = "CS-" + Math.floor(100 + Math.random() * 900);
-      const { data, error } = await supabase
-        .from("classes")
-        .insert({
-          class_name: newClassName.trim(),
-          join_code: code,
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
+      const res = await authFetch("/api/v1/portal/classes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_name: newClassName.trim() }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not create classroom.");
+      }
+      const data = await res.json();
 
       setIsCreateClassOpen(false);
       setNewClassName("");
-      if (data) {
+      if (data?.id) {
         await fetchClassList(data.id);
       }
-    } catch {
-      alert("Could not create classroom.");
+    } catch (err: any) {
+      alert(err.message || "Could not create classroom.");
     } finally {
       setIsCreating(false);
     }

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Download, Filter, Search, Calendar, Layers } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -23,51 +23,11 @@ export default function AttendanceHistoryPage() {
   const fetchHistory = async () => {
     setLoading(true);
     try {
-      const { data: classList } = await supabase.from("classes").select("id, class_name");
-      setClasses(classList || []);
-
-      // Fetch attendance records with student info
-      const { data: recs } = await supabase
-        .from("attendance_records")
-        .select("id, session_id, student_id, method, marked_at")
-        .order("marked_at", { ascending: false })
-        .limit(100);
-
-      const list = recs || [];
-
-      // Join with student users & sessions
-      const enriched = await Promise.all(
-        list.map(async (r: any) => {
-          const { data: u } = await supabase
-            .from("users")
-            .select("name, custom_id, email")
-            .eq("id", r.student_id)
-            .single();
-
-          const { data: sess } = await supabase
-            .from("attendance_sessions")
-            .select("class_id, date")
-            .eq("id", r.session_id)
-            .single();
-
-          let cName = "Course";
-          if (sess) {
-            const match = (classList || []).find((c: any) => c.id === sess.class_id);
-            if (match) cName = match.class_name;
-          }
-
-          return {
-            ...r,
-            studentName: u?.name || "Student",
-            roll: u?.custom_id || "N/A",
-            className: cName,
-            classId: sess?.class_id || "",
-            date: sess?.date || new Date(r.marked_at).toLocaleDateString(),
-          };
-        })
-      );
-
-      setRecords(enriched);
+      const res = await authFetch("/api/v1/attendance/history");
+      if (!res.ok) return;
+      const data = await res.json();
+      setClasses(data.classes || []);
+      setRecords(data.records || []);
     } catch {
       // Fallback
     } finally {

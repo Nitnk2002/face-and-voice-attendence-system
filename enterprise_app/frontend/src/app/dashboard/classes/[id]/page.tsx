@@ -11,7 +11,7 @@ import {
   Clock4,
   ExternalLink,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatCard } from "@/components/ui/StatCard";
@@ -35,42 +35,12 @@ export default function ClassDetailsPage({ params }: PageProps) {
   const fetchClassData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch class details
-      const { data: cls } = await supabase
-        .from("classes")
-        .select("id, class_name, join_code, created_at")
-        .eq("id", id)
-        .single();
-
-      setClassInfo(cls);
-
-      // 2. Fetch enrolled students
-      const { data: enrollments } = await supabase
-        .from("enrollments")
-        .select("student_id")
-        .eq("class_id", id)
-        .eq("status", "active");
-
-      if (enrollments && enrollments.length > 0) {
-        const sIds = enrollments.map((e) => e.student_id);
-        const { data: users } = await supabase
-          .from("users")
-          .select("id, name, email, custom_id")
-          .in("id", sIds);
-
-        setStudents(users || []);
-      } else {
-        setStudents([]);
-      }
-
-      // 3. Fetch past sessions
-      const { data: sessList } = await supabase
-        .from("attendance_sessions")
-        .select("id, date, is_active, created_at")
-        .eq("class_id", id)
-        .order("created_at", { ascending: false });
-
-      setSessions(sessList || []);
+      const res = await authFetch(`/api/v1/portal/classes/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setClassInfo(data.classroom);
+      setStudents(data.students || []);
+      setSessions(data.sessions || []);
     } catch {
       // Fallback
     } finally {

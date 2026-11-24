@@ -13,21 +13,12 @@ import {
   AlertCircle,
   Plus,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatCard } from "@/components/ui/StatCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
-
-function decodeJwtPayload(token: string): Record<string, any> | null {
-  try {
-    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(base64));
-  } catch {
-    return null;
-  }
-}
 
 export default function StudentDashboard() {
   const [studentName, setStudentName] = useState("Student");
@@ -35,97 +26,32 @@ export default function StudentDashboard() {
   const [customId, setCustomId] = useState("");
   const [enrolledClasses, setEnrolledClasses] = useState<any[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
-  const [attendancePercentage, setAttendancePercentage] = useState(0);
+  const [attendancePercentage, setAttendancePercentage] = useState(100);
   const [totalSessions, setTotalSessions] = useState(0);
   const [presentSessions, setPresentSessions] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) {
-      window.location.href = "/student/login";
-      return;
-    }
-    const payload = decodeJwtPayload(token);
-    if (!payload || payload.role !== "student") {
-      // If signed in as teacher or admin, redirect
-      if (payload?.role === "teacher") window.location.href = "/dashboard";
-      else if (payload?.role === "admin") window.location.href = "/admin/dashboard";
-      else window.location.href = "/student/login";
-      return;
-    }
-
-    fetchStudentData(payload.sub);
+    fetchStudentData();
   }, []);
 
-  const fetchStudentData = async (userId: string) => {
+  const fetchStudentData = async () => {
     setLoading(true);
     try {
-      setStudentId(userId);
-
-      // Get student profile
-      const { data: user } = await supabase
-        .from("users")
-        .select("id, name, email, custom_id")
-        .eq("id", userId)
-        .single();
-
-      if (user) {
-        setStudentName(user.name);
-        setCustomId(user.custom_id || "N/A");
-        localStorage.setItem("user_name", user.name);
+      const res = await authFetch("/api/v1/portal/student/overview");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.profile) {
+        setStudentId(data.profile.id);
+        setStudentName(data.profile.name || "Student");
+        setCustomId(data.profile.custom_id || "N/A");
       }
-
-      // Get enrolled classes
-      const { data: enrollments } = await supabase
-        .from("enrollments")
-        .select("class_id, classes ( id, class_name, join_code )")
-        .eq("student_id", userId);
-
-      const classes = (enrollments || []).map((e: any) => e.classes).filter(Boolean);
-      setEnrolledClasses(classes);
-
-      // Get attendance records
-      const { data: records } = await supabase
-        .from("attendance_records")
-        .select(`
-          id,
-          method,
-          marked_at,
-          attendance_sessions (
-            id,
-            date,
-            classes ( class_name )
-          )
-        `)
-        .eq("student_id", userId)
-        .order("marked_at", { ascending: false });
-
-      const validRecords = records || [];
-      setAttendanceRecords(validRecords);
-      setPresentSessions(validRecords.length);
-
-      // Calculate total sessions across student's classes
-      const classIds = classes.map((c: any) => c.id);
-      if (classIds.length > 0) {
-        const { count: sessionCount } = await supabase
-          .from("attendance_sessions")
-          .select("*", { count: "exact", head: true })
-          .in("class_id", classIds);
-
-        const total = sessionCount || 0;
-        setTotalSessions(total);
-
-        if (total > 0) {
-          const pct = Math.min(100, Math.round((validRecords.length / total) * 100));
-          setAttendancePercentage(pct);
-        } else {
-          setAttendancePercentage(100);
-        }
-      } else {
-        setTotalSessions(0);
-        setAttendancePercentage(100);
-      }
+      setEnrolledClasses(data.enrolled_classes || []);
+      setAttendanceRecords(data.attendance_records || []);
+      setPresentSessions(data.present_sessions || 0);
+      const total = data.total_sessions || 0;
+      setTotalSessions(total);
+      setAttendancePercentage(total > 0 ? data.attendance_percentage || 0 : 100);
     } catch {
       // Fallback
     } finally {

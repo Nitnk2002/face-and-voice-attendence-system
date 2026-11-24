@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Building2, Search, Trash2, Edit, Users, ArrowRight } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -26,37 +26,10 @@ export default function AdminClassesPage() {
   const fetchClasses = async () => {
     setLoading(true);
     try {
-      const { data: cls } = await supabase
-        .from("classes")
-        .select(`
-          id,
-          class_name,
-          join_code,
-          created_at,
-          teacher_id,
-          users:teacher_id ( id, name, email, custom_id )
-        `);
-      const list = cls || [];
-
-      // Fetch student count for each class
-      const enriched = await Promise.all(
-        list.map(async (c: any) => {
-          const { count } = await supabase
-            .from("enrollments")
-            .select("*", { count: "exact", head: true })
-            .eq("class_id", c.id);
-
-          const teacher = Array.isArray(c.users) ? c.users[0] : c.users;
-
-          return {
-            ...c,
-            teacher,
-            studentCount: count || 0,
-          };
-        })
-      );
-
-      setClasses(enriched);
+      const res = await authFetch("/api/v1/admin/classes");
+      if (!res.ok) return;
+      const data = await res.json();
+      setClasses(data.classes || []);
     } catch {
       // Fallback
     } finally {
@@ -68,14 +41,19 @@ export default function AdminClassesPage() {
     if (!targetClass) return;
 
     try {
-      const { error } = await supabase.from("classes").delete().eq("id", targetClass.id);
-      if (error) throw error;
+      const res = await authFetch(`/api/v1/admin/classes/${targetClass.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to delete classroom.");
+      }
 
       setClasses((prev) => prev.filter((c) => c.id !== targetClass.id));
       setIsDeleteOpen(false);
       setTargetClass(null);
-    } catch {
-      alert("Failed to delete classroom.");
+    } catch (e: any) {
+      alert(e.message || "Failed to delete classroom.");
     }
   };
 

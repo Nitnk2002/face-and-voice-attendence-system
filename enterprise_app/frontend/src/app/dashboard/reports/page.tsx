@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { BarChart3, Download, TrendingUp, Users, Calendar, CheckCircle2 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatCard } from "@/components/ui/StatCard";
@@ -24,56 +24,11 @@ export default function ReportsPage() {
   const fetchReportData = async () => {
     setLoading(true);
     try {
-      const { data: cls } = await supabase.from("classes").select("id, class_name");
-      const { count: recCount } = await supabase
-        .from("attendance_records")
-        .select("*", { count: "exact", head: true });
-
-      const classList = cls || [];
-
-      // Calculate class summaries
-      const summaries = await Promise.all(
-        classList.map(async (c: any) => {
-          const { count: studentCount } = await supabase
-            .from("enrollments")
-            .select("*", { count: "exact", head: true })
-            .eq("class_id", c.id);
-
-          const { data: sessions } = await supabase
-            .from("attendance_sessions")
-            .select("id")
-            .eq("class_id", c.id);
-
-          const sessIds = (sessions || []).map((s: any) => s.id);
-          let checkins = 0;
-
-          if (sessIds.length > 0) {
-            const { count: attCount } = await supabase
-              .from("attendance_records")
-              .select("*", { count: "exact", head: true })
-              .in("session_id", sessIds);
-            checkins = attCount || 0;
-          }
-
-          const potential = (studentCount || 0) * (sessIds.length || 1);
-          const rate = potential > 0 ? Math.min(100, Math.round((checkins / potential) * 100)) : 85;
-
-          return {
-            ...c,
-            studentCount: studentCount || 0,
-            sessionCount: sessIds.length,
-            attendanceRate: rate,
-          };
-        })
-      );
-
-      setClasses(summaries);
-      setStats({
-        avgAttendance: summaries.length > 0 ? Math.round(summaries.reduce((acc, c) => acc + c.attendanceRate, 0) / summaries.length) : 90,
-        totalRecords: recCount || 0,
-        activeClasses: classList.length,
-        eligibleCount: summaries.filter((c) => c.attendanceRate >= 75).length,
-      });
+      const res = await authFetch("/api/v1/portal/reports");
+      if (!res.ok) return;
+      const data = await res.json();
+      setClasses(data.classes || []);
+      if (data.stats) setStats(data.stats);
     } catch {
       // Fallback
     } finally {

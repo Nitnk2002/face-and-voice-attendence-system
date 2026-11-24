@@ -12,6 +12,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatCard } from "@/components/ui/StatCard";
@@ -69,55 +70,33 @@ export default function SessionDetailsPage({ params }: PageProps) {
   const fetchSessionDetails = async () => {
     setLoading(true);
     try {
-      // 1. Fetch session row
-      const { data: sess } = await supabase
-        .from("attendance_sessions")
-        .select("id, class_id, date, is_active, created_at")
-        .eq("id", id)
-        .single();
-
-      setSession(sess);
-
-      if (sess) {
-        // 2. Fetch class info
-        const { data: cls } = await supabase
-          .from("classes")
-          .select("class_name")
-          .eq("id", sess.class_id)
-          .single();
-        if (cls) setClassName(cls.class_name);
-
-        // 3. Fetch all enrolled students
-        const { data: enrollments } = await supabase
-          .from("enrollments")
-          .select("student_id")
-          .eq("class_id", sess.class_id)
-          .eq("status", "active");
-
-        let studentList: any[] = [];
-        if (enrollments && enrollments.length > 0) {
-          const sIds = enrollments.map((e) => e.student_id);
-          const { data: users } = await supabase
-            .from("users")
-            .select("id, name, email, custom_id")
-            .in("id", sIds);
-          studentList = users || [];
-        }
-        setEnrolledStudents(studentList);
-
-        // 4. Fetch attendance records for this session
-        const { data: recs } = await supabase
-          .from("attendance_records")
-          .select("id, student_id, method, marked_at")
-          .eq("session_id", id);
-
-        const recList = recs || [];
-        setRecords(recList);
-      }
+      const res = await authFetch(`/api/v1/portal/sessions/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setSession(data.session);
+      setClassName(data.className || "Course");
+      setEnrolledStudents(data.enrolledStudents || []);
+      setRecords(data.records || []);
     } catch {
       // Fallback
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleSessionStatus = async () => {
+    if (!session) return;
+    try {
+      const res = await authFetch(`/api/v1/portal/sessions/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: !session.is_active }),
+      });
+      if (!res.ok) return;
+      const updated = await res.json();
+      setSession((prev: any) => (prev ? { ...prev, is_active: updated.is_active } : prev));
+    } catch {
+      // Ignore
     }
   };
 
@@ -141,6 +120,19 @@ export default function SessionDetailsPage({ params }: PageProps) {
         backLabel="Back to Sessions"
         action={
           <div className="flex items-center gap-2">
+            {session && (
+              <button
+                type="button"
+                onClick={handleToggleSessionStatus}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                  session.is_active
+                    ? "border-[#FAD2CF] bg-[#FDF4F4] text-[#C2413B] hover:bg-[#FCE8E6]"
+                    : "border-[#CEEAD6] bg-[#F4FBF7] text-[#16845B] hover:bg-[#E6F4EA]"
+                }`}
+              >
+                <span>{session.is_active ? "Close Session" : "Reopen Session"}</span>
+              </button>
+            )}
             <Link
               href="/dashboard/take-attendance"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#176B5B] hover:bg-[#12584A] text-white text-xs font-bold shadow-xs"

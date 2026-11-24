@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ShieldAlert, Search, Filter, Lock } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -10,55 +10,37 @@ import { EmptyState } from "@/components/ui/EmptyState";
 
 interface AuditEntry {
   id: string;
+  seq: number;
   timestamp: string;
   actor: string;
+  actor_role: string;
   action: string;
   resource: string;
-  result: "SUCCESS" | "FLAGGED" | "BLOCKED";
+  result: string;
+  prev_hash: string;
   hash: string;
 }
 
 export default function AdminAuditLogsPage() {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
+  const [chainValid, setChainValid] = useState<boolean | null>(null);
+  const [checkedCount, setCheckedCount] = useState<number>(0);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    generateAuditStream();
+    fetchAuditStream();
   }, []);
 
-  const generateAuditStream = async () => {
+  const fetchAuditStream = async () => {
     setLoading(true);
     try {
-      // Fetch recent sessions & records to construct legitimate audit trail
-      const { data: records } = await supabase
-        .from("attendance_records")
-        .select("id, marked_at, method, student_id, session_id")
-        .order("marked_at", { ascending: false })
-        .limit(30);
-
-      const generated: AuditEntry[] = (records || []).map((r: any, idx: number) => ({
-        id: `LOG-${1000 + idx}`,
-        timestamp: new Date(r.marked_at).toISOString(),
-        actor: `STUDENT_ID_${r.student_id}`,
-        action: `BIOMETRIC_CHECKIN_${(r.method || "FACE").toUpperCase()}`,
-        resource: `SESSION_ID_${r.session_id}`,
-        result: "SUCCESS",
-        hash: `SHA256:${r.id}a9f4c82b`,
-      }));
-
-      // Add administrative events
-      generated.unshift({
-        id: "LOG-ADMIN-001",
-        timestamp: new Date().toISOString(),
-        actor: "ADMIN_ROOT",
-        action: "AUDIT_CONSOLE_ACCESS",
-        resource: "SYSTEM_GOVERNANCE",
-        result: "SUCCESS",
-        hash: "SHA256:root_access_authorized",
-      });
-
-      setLogs(generated);
+      const res = await authFetch("/api/v1/admin/audit-logs?limit=200");
+      if (!res.ok) return;
+      const data = await res.json();
+      setLogs(data.logs || []);
+      setChainValid(Boolean(data.chain_valid));
+      setCheckedCount(Number(data.checked_count || 0));
     } catch {
       // Fallback
     } finally {
@@ -77,7 +59,29 @@ export default function AdminAuditLogsPage() {
     <DashboardLayout role="admin" title="Audit Logs">
       <PageHeader
         title="Institutional Audit Logs"
-        description="Immutable cryptographic trail of biometric verifications, administrator actions, and roll calls."
+        description="Append-only, cryptographically hash-chained ledger of biometric check-ins, enrollments, session state changes, and administrative actions."
+        action={
+          chainValid !== null ? (
+            <div
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold ${
+                chainValid
+                  ? "bg-[#F4FBF7] border-[#CEEAD6] text-[#16845B]"
+                  : "bg-[#FDF4F4] border-[#FAD2CF] text-[#C2413B]"
+              }`}
+            >
+              {chainValid ? (
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {chainValid
+                  ? `SHA-256 Chain Verified (${checkedCount} entries)`
+                  : "Chain Integrity Alert: Tampering Detected"}
+              </span>
+            </div>
+          ) : undefined
+        }
       />
 
       {/* Filter Row */}
@@ -95,11 +99,11 @@ export default function AdminAuditLogsPage() {
 
       <div className="bg-white rounded-2xl border border-[#E5E9E6] p-6 shadow-2xs">
         {loading ? (
-          <div className="py-12 text-center text-xs text-[#667085]">Loading audit stream...</div>
+          <div className="py-12 text-center text-xs text-[#667085]">Verifying cryptographic audit chain...</div>
         ) : filtered.length === 0 ? (
           <EmptyState
-            title="No Audit Logs Found"
-            description="No system events match your search criteria."
+            title="No Audit Logs Recorded Yet"
+            description="Administrative actions, enrollments, and attendance check-ins will appear here automatically."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -112,26 +116,37 @@ export default function AdminAuditLogsPage() {
                   <th className="px-4 py-3">Action</th>
                   <th className="px-4 py-3">Target Resource</th>
                   <th className="px-4 py-3">Result</th>
-                  <th className="px-4 py-3 text-right">Verification Hash</th>
+                  <th className="px-4 py-3 text-right">SHA-256 Chain Hash</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E9E6]">
                 {filtered.map((log) => (
                   <tr key={log.id} className="hover:bg-[#F8F9F7]/50 transition-colors">
-                    <td className="px-4 py-3 font-bold text-[#172B4D]">{log.id}</td>
-                    <td className="px-4 py-3 text-[#667085]">
-                      {new Date(log.timestamp).toLocaleString()}
+                    <td className="px-4 py-3.5 font-bold text-[#172B4D]">{log.id}</td>
+                    <td className="px-4 py-3.5 text-[#667085]">
+                      {log.timestamp ? new Date(log.timestamp).toISOString().replace("T", " ").slice(0, 19) : "—"}
                     </td>
-                    <td className="px-4 py-3 font-semibold text-[#176B5B]">{log.actor}</td>
-                    <td className="px-4 py-3 text-[#172B4D]">{log.action}</td>
-                    <td className="px-4 py-3 text-[#667085]">{log.resource}</td>
-                    <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#E6F4EA] text-[#137333]">
+                    <td className="px-4 py-3.5 text-[#172B4D]">
+                      <div>{log.actor}</div>
+                      <span className="text-[10px] text-[#8892A4] uppercase">{log.actor_role}</span>
+                    </td>
+                    <td className="px-4 py-3.5 font-semibold text-[#176B5B]">{log.action}</td>
+                    <td className="px-4 py-3.5 text-[#667085] truncate max-w-[200px]" title={log.resource}>
+                      {log.resource}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold ${
+                          log.result === "SUCCESS"
+                            ? "bg-[#E6F4EA] text-[#137333]"
+                            : "bg-[#FDF4F4] text-[#C2413B]"
+                        }`}
+                      >
                         {log.result}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right text-[11px] text-[#8892A4]">
-                      {log.hash}
+                    <td className="px-4 py-3.5 text-right text-[11px] text-[#667085]" title={log.hash}>
+                      {log.hash.slice(0, 23)}…
                     </td>
                   </tr>
                 ))}

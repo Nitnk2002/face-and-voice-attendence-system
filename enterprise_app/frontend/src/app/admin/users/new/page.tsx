@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { UserPlus, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "lucide-react";
 import { authFetch } from "@/lib/api";
-import { supabase } from "@/lib/supabase";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 

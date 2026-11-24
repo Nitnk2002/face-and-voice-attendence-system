@@ -3,58 +3,26 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { GraduationCap, Plus, ArrowRight, ShieldCheck } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
-
-function decodeJwtPayload(token: string): Record<string, any> | null {
-  try {
-    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(base64));
-  } catch {
-    return null;
-  }
-}
 
 export default function StudentClassesPage() {
   const [classes, setClasses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-    const payload = decodeJwtPayload(token);
-    if (payload?.sub) {
-      fetchEnrolledClasses(payload.sub);
-    }
+    fetchEnrolledClasses();
   }, []);
 
-  const fetchEnrolledClasses = async (userId: string) => {
+  const fetchEnrolledClasses = async () => {
     setLoading(true);
     try {
-      const { data: enrollments } = await supabase
-        .from("enrollments")
-        .select(`
-          id,
-          class_id,
-          created_at,
-          classes (
-            id,
-            class_name,
-            join_code
-          )
-        `)
-        .eq("student_id", userId);
-
-      const list = (enrollments || []).map((e: any) => ({
-        id: e.classes?.id,
-        enrollmentId: e.id,
-        className: e.classes?.class_name || "Course",
-        joinCode: e.classes?.join_code || "—",
-      }));
-
-      setClasses(list);
+      const res = await authFetch("/api/v1/portal/student/classes");
+      if (!res.ok) return;
+      const data = await res.json();
+      setClasses(data.classes || []);
     } catch {
       // Fallback
     } finally {

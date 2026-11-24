@@ -4,7 +4,7 @@ import React, { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { User, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -31,17 +31,14 @@ export default function EditUserPage({ params }: PageProps) {
   const fetchUserData = async () => {
     setFetching(true);
     try {
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, name, email, role, custom_id")
-        .eq("id", id)
-        .single();
-
-      if (error || !data) throw error;
-      setName(data.name);
-      setEmail(data.email);
-      setRole(data.role);
-      setCustomId(data.custom_id || "");
+      const res = await authFetch(`/api/v1/admin/users/${id}`);
+      if (!res.ok) throw new Error("Failed to load user.");
+      const data = await res.json();
+      const u = data.user;
+      setName(u.name);
+      setEmail(u.email);
+      setRole(u.role);
+      setCustomId(u.custom_id || "");
     } catch {
       setErrorMsg("Failed to load user information.");
     } finally {
@@ -56,17 +53,20 @@ export default function EditUserPage({ params }: PageProps) {
     setSuccessMsg("");
 
     try {
-      const { error } = await supabase
-        .from("users")
-        .update({
+      const res = await authFetch(`/api/v1/admin/users/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           name: name.trim(),
           email: email.trim().toLowerCase(),
           role: role,
           custom_id: customId.trim() || null,
-        })
-        .eq("id", id);
-
-      if (error) throw error;
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not update user.");
+      }
 
       setSuccessMsg("User account updated successfully.");
       setTimeout(() => {

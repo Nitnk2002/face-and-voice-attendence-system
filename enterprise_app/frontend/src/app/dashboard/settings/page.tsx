@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import { Lock, User, Layers, CheckCircle2, AlertCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -31,8 +30,11 @@ export default function SettingsPage() {
 
   const fetchClassData = async () => {
     try {
-      const { data: classes } = await supabase.from("classes").select("*").limit(1);
-      if (classes && classes.length > 0) {
+      const res = await authFetch("/api/v1/portal/classes");
+      if (!res.ok) return;
+      const data = await res.json();
+      const classes = data.classes || [];
+      if (classes.length > 0) {
         setClassId(classes[0].id);
         setClassName(classes[0].class_name);
         setJoinCode(classes[0].join_code);
@@ -49,15 +51,18 @@ export default function SettingsPage() {
     setErrorMsg("");
 
     try {
-      const { error } = await supabase
-        .from("classes")
-        .update({ class_name: className })
-        .eq("id", classId);
-
-      if (error) throw error;
+      const res = await authFetch(`/api/v1/portal/classes/${classId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_name: className }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to update classroom.");
+      }
       setMessage("Classroom title updated successfully.");
-    } catch {
-      setErrorMsg("Failed to update classroom.");
+    } catch (err: any) {
+      setErrorMsg(err.message || "Failed to update classroom.");
     } finally {
       setIsUpdating(false);
     }

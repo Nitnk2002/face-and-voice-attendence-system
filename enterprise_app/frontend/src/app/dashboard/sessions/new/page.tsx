@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CalendarCheck, ArrowRight, ArrowLeft, Clock, Layers } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -24,8 +24,10 @@ export default function NewSessionPage() {
   const fetchClasses = async () => {
     setFetching(true);
     try {
-      const { data } = await supabase.from("classes").select("id, class_name, join_code");
-      const list = data || [];
+      const res = await authFetch("/api/v1/portal/classes");
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = data.classes || [];
       setClasses(list);
       if (list.length > 0) {
         setSelectedClassId(list[0].id);
@@ -52,22 +54,22 @@ export default function NewSessionPage() {
 
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("attendance_sessions")
-        .insert({
+      const res = await authFetch("/api/v1/portal/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           class_id: selectedClassId,
           date: sessionDate,
-          is_active: true,
-        })
-        .select()
-        .single();
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not start session.");
+      }
 
-      if (error) throw error;
-
-      // Redirect directly to the live attendance scanner
       router.push("/dashboard/take-attendance");
-    } catch {
-      alert("Could not start session.");
+    } catch (err: any) {
+      alert(err.message || "Could not start session.");
     } finally {
       setLoading(false);
     }

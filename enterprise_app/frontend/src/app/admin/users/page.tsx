@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus, Users, Search, Trash2, Edit, ShieldAlert } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -27,12 +27,10 @@ export default function AdminUsersPage() {
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const { data } = await supabase
-        .from("users")
-        .select("id, name, email, role, custom_id, created_at")
-        .order("created_at", { ascending: false });
-
-      setUsers(data || []);
+      const res = await authFetch("/api/v1/admin/users");
+      if (!res.ok) return;
+      const data = await res.json();
+      setUsers(data.users || []);
     } catch {
       // Fallback
     } finally {
@@ -44,14 +42,19 @@ export default function AdminUsersPage() {
     if (!targetUser) return;
 
     try {
-      const { error } = await supabase.from("users").delete().eq("id", targetUser.id);
-      if (error) throw error;
+      const res = await authFetch(`/api/v1/admin/users/${targetUser.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to delete user.");
+      }
 
       setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
       setIsDeleteOpen(false);
       setTargetUser(null);
-    } catch {
-      alert("Failed to delete user.");
+    } catch (e: any) {
+      alert(e.message || "Failed to delete user.");
     }
   };
 

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Users, Trash2, Search, ArrowRight, ShieldCheck, Camera, Mic, AlertTriangle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
@@ -29,8 +29,14 @@ export default function ReviewStudentsPage() {
   const fetchClassesAndEnrollments = async () => {
     setLoading(true);
     try {
-      const { data: classList } = await supabase.from("classes").select("id, class_name, join_code");
-      if (!classList || classList.length === 0) {
+      const res = await authFetch("/api/v1/portal/classes");
+      if (!res.ok) {
+        setClassName("No Classes Found");
+        return;
+      }
+      const data = await res.json();
+      const classList = data.classes || [];
+      if (classList.length === 0) {
         setClassName("No Classes Found");
         setLoading(false);
         return;
@@ -51,62 +57,10 @@ export default function ReviewStudentsPage() {
   const fetchClassStudents = async (cid: string) => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("enrollments")
-        .select(`
-          id,
-          class_id,
-          student_id,
-          enrolled_at,
-          users ( id, name, email, custom_id )
-        `)
-        .eq("class_id", cid)
-        .eq("status", "active");
-
-      if (error) throw error;
-
-      const studentIds = (data || []).map((e: any) => e.student_id).filter(Boolean);
-      const biometricsMap: Record<string, { hasFace: boolean; hasVoice: boolean }> = {};
-
-      if (studentIds.length > 0) {
-        // Query active biometric status without retrieving raw embedding vectors (privacy & performance)
-        const { data: biometrics } = await supabase
-          .from("student_biometrics")
-          .select("student_id, biometric_type, is_active")
-          .in("student_id", studentIds)
-          .eq("is_active", true);
-
-        (biometrics || []).forEach((b: any) => {
-          if (!biometricsMap[b.student_id]) {
-            biometricsMap[b.student_id] = { hasFace: false, hasVoice: false };
-          }
-          if (b.biometric_type === "face") {
-            biometricsMap[b.student_id].hasFace = true;
-          } else if (b.biometric_type === "voice") {
-            biometricsMap[b.student_id].hasVoice = true;
-          }
-        });
-      }
-
-      const formatted = (data || []).map((e: any) => {
-        const bio = biometricsMap[e.student_id] || { hasFace: false, hasVoice: false };
-        let biometricStatus: "both" | "face_only" | "voice_only" | "none" = "none";
-        if (bio.hasFace && bio.hasVoice) biometricStatus = "both";
-        else if (bio.hasFace) biometricStatus = "face_only";
-        else if (bio.hasVoice) biometricStatus = "voice_only";
-
-        return {
-          id: e.id,
-          studentId: e.student_id,
-          name: e.users?.name || "Student",
-          email: e.users?.email || "—",
-          roll: e.users?.custom_id || "N/A",
-          enrolledAt: e.enrolled_at,
-          biometricStatus,
-        };
-      });
-
-      setEnrollments(formatted);
+      const res = await authFetch(`/api/v1/portal/classes/${cid}/students`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setEnrollments(data.students || []);
     } catch {
       // Fallback
     } finally {
@@ -125,18 +79,19 @@ export default function ReviewStudentsPage() {
     if (!targetEnrollment) return;
 
     try {
-      const { error } = await supabase
-        .from("enrollments")
-        .delete()
-        .eq("id", targetEnrollment.id);
-
-      if (error) throw error;
+      const res = await authFetch(`/api/v1/portal/enrollments/${targetEnrollment.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to unenroll student.");
+      }
 
       setEnrollments((prev) => prev.filter((e) => e.id !== targetEnrollment.id));
       setIsDeleteOpen(false);
       setTargetEnrollment(null);
-    } catch {
-      alert("Failed to unenroll student.");
+    } catch (err: any) {
+      alert(err.message || "Failed to unenroll student.");
     }
   };
 

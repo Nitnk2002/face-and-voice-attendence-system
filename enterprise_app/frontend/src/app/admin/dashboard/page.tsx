@@ -13,19 +13,10 @@ import {
   Clock4,
   CheckCircle2,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatCard } from "@/components/ui/StatCard";
-
-function decodeJwtPayload(token: string): Record<string, any> | null {
-  try {
-    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(base64));
-  } catch {
-    return null;
-  }
-}
 
 export default function AdminDashboardPage() {
   const [totalStudents, setTotalStudents] = useState(0);
@@ -37,52 +28,21 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("admin_token");
-    if (!token) {
-      window.location.href = "/admin/login";
-      return;
-    }
-    const payload = decodeJwtPayload(token);
-    if (!payload || payload.role !== "admin") {
-      localStorage.removeItem("admin_token");
-      window.location.href = "/admin/login";
-      return;
-    }
-
     fetchAdminOverview();
   }, []);
 
   const fetchAdminOverview = async () => {
     setLoading(true);
     try {
-      // 1. Fetch user counts
-      const { data: users } = await supabase.from("users").select("id, name, email, role, custom_id, created_at");
-      const userList = users || [];
-
-      setTotalStudents(userList.filter((u) => u.role === "student").length);
-      setTotalTeachers(userList.filter((u) => u.role === "teacher").length);
-      setRecentUsers(userList.slice(0, 5));
-
-      // 2. Fetch class count
-      const { count: classCount } = await supabase
-        .from("classes")
-        .select("*", { count: "exact", head: true });
-      setTotalClasses(classCount || 0);
-
-      // 3. Fetch attendance count
-      const { count: attCount } = await supabase
-        .from("attendance_records")
-        .select("*", { count: "exact", head: true });
-      setTotalRecords(attCount || 0);
-
-      // 4. Fetch recent sessions
-      const { data: sessions } = await supabase
-        .from("attendance_sessions")
-        .select("id, class_id, date, is_active, created_at, classes ( class_name )")
-        .order("created_at", { ascending: false })
-        .limit(5);
-
-      setRecentSessions(sessions || []);
+      const res = await authFetch("/api/v1/admin/overview");
+      if (!res.ok) return;
+      const data = await res.json();
+      setTotalStudents(data.total_students || 0);
+      setTotalTeachers(data.total_teachers || 0);
+      setTotalClasses(data.total_classes || 0);
+      setTotalRecords(data.total_records || 0);
+      setRecentUsers(data.recent_users || []);
+      setRecentSessions(data.recent_sessions || []);
     } catch {
       // Fallback
     } finally {

@@ -70,32 +70,46 @@ export default function TakeAttendancePage() {
   }, []);
 
   const fetchClassAndSessions = async () => {
-    const { data: classList } = await supabase
-      .from("classes")
-      .select("id, class_name, join_code");
+    try {
+      const res = await authFetch("/api/v1/portal/classes");
+      if (!res.ok) {
+        setClassName("No active class");
+        return;
+      }
+      const data = await res.json();
+      const classList = data.classes || [];
 
-    if (classList && classList.length > 0) {
-      setClasses(classList);
-      setClassId(classList[0].id);
-      setClassName(classList[0].class_name);
-      await fetchSessions(classList[0].id);
-    } else {
+      if (classList.length > 0) {
+        setClasses(classList);
+        setClassId(classList[0].id);
+        setClassName(classList[0].class_name);
+        await fetchSessions(classList[0].id);
+      } else {
+        setClassName("No active class");
+      }
+    } catch {
       setClassName("No active class");
     }
   };
 
   const fetchSessions = async (cid: string) => {
-    const { data: sList } = await supabase
-      .from("attendance_sessions")
-      .select("id, date, is_active, created_at")
-      .eq("class_id", cid)
-      .order("created_at", { ascending: false });
-
-    const list = sList || [];
-    setSessions(list);
-    if (list.length > 0) {
-      setSelectedSessionId(list[0].id);
-    } else {
+    try {
+      const res = await authFetch(`/api/v1/portal/sessions?class_id=${encodeURIComponent(cid)}`);
+      if (!res.ok) {
+        setSessions([]);
+        setSelectedSessionId("");
+        return;
+      }
+      const data = await res.json();
+      const list = data.sessions || [];
+      setSessions(list);
+      if (list.length > 0) {
+        setSelectedSessionId(list[0].id);
+      } else {
+        setSelectedSessionId("");
+      }
+    } catch {
+      setSessions([]);
       setSelectedSessionId("");
     }
   };
@@ -126,54 +140,39 @@ export default function TakeAttendancePage() {
     if (!classId || !selectedSessionId) return;
 
     const fetchRosterAndRecords = async () => {
-      // STRICT CLASSROOM ISOLATION: Fetch enrolled students for this class only
-      const { data: enrollments } = await supabase
-        .from("enrollments")
-        .select("student_id")
-        .eq("class_id", classId);
+      try {
+        const res = await authFetch(`/api/v1/portal/sessions/${selectedSessionId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const roster = data.enrolledStudents || [];
+        const records = data.records || [];
 
-      let roster: any[] = [];
-      if (enrollments && enrollments.length > 0) {
-        const sIds = enrollments.map((e) => e.student_id);
-        const { data: users } = await supabase
-          .from("users")
-          .select("id, name, custom_id")
-          .in("id", sIds);
-        roster = users || [];
-      } else {
-        // Enforce strict classroom isolation: if no students enrolled, roster is empty!
-        roster = [];
+        const formatted = roster.map((student: any) => {
+          const record = records.find((r: any) => r.student_id === student.id);
+          return {
+            id: student.id,
+            name: student.name,
+            roll: student.custom_id || "N/A",
+            time: record?.marked_at
+              ? new Date(record.marked_at).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : "—",
+            status: record ? "Present" : "Pending",
+            method: record?.method || "—",
+          };
+        });
+
+        formatted.sort((a: any, b: any) => {
+          if (a.status !== b.status) return a.status === "Pending" ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+
+        setStudents(formatted);
+      } catch {
+        // Fallback
       }
-
-      // Fetch records for current selected session
-      const { data: records } = await supabase
-        .from("attendance_records")
-        .select("student_id, marked_at, method")
-        .eq("session_id", selectedSessionId);
-
-      const formatted = roster.map((student) => {
-        const record = (records || []).find((r) => r.student_id === student.id);
-        return {
-          id: student.id,
-          name: student.name,
-          roll: student.custom_id || "N/A",
-          time: record
-            ? new Date(record.marked_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            : "—",
-          status: record ? "Present" : "Pending",
-          method: record?.method || "—",
-        };
-      });
-
-      formatted.sort((a, b) => {
-        if (a.status !== b.status) return a.status === "Pending" ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      });
-
-      setStudents(formatted);
     };
 
     fetchRosterAndRecords();
@@ -554,18 +553,16 @@ export default function TakeAttendancePage() {
     const nowIso = new Date().toISOString();
 
     try {
-      const { data, error } = await supabase
-        .from("attendance_sessions")
-        .insert({
-          class_id: classId,
-          date: today,
-          created_at: nowIso,
-          is_active: true,
-        })
-        .select("id, date, is_active, created_at")
-        .single();
-
-      if (error) throw error;
+      const res = await authFetch("/api/v1/portal/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_id: classId, date: today }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not launch session");
+      }
+      const data = await res.json();
 
       const updated = [data, ...sessions];
       setSessions(updated);
@@ -582,25 +579,27 @@ export default function TakeAttendancePage() {
     }
   };
 
-  // Manual Check-In Override
+  // Manual Check-In Override (Server-Verified + Audit-Logged)
   const handleManualCheckIn = async () => {
-    if (!manualStudent || !selectedSessionId) return;
+    if (!manualStudent || !selectedSessionId || !classId) return;
 
     try {
-      const { data, error } = await supabase
-        .from("attendance_records")
-        .upsert(
-          {
-            session_id: selectedSessionId,
-            student_id: manualStudent.id,
-            method: "manual",
-          },
-          { onConflict: "session_id,student_id" }
-        )
-        .select()
-        .single();
-
-      if (error) throw error;
+      const res = await authFetch("/api/v1/attendance/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          class_id: classId,
+          student_id: manualStudent.id,
+          session_id: selectedSessionId,
+          override_reason: "Instructor manual verification at kiosk",
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Could not update attendance record.");
+      }
+      const payload = await res.json();
+      const data = payload.record;
 
       const timeStr = data?.marked_at
         ? new Date(data.marked_at).toLocaleTimeString([], {
@@ -633,8 +632,8 @@ export default function TakeAttendancePage() {
       setIsManualConfirmOpen(false);
       setManualStudent(null);
       setTimeout(() => setSessionNotice(null), 3000);
-    } catch {
-      alert("Could not update attendance record.");
+    } catch (e: any) {
+      alert(e?.message || "Could not update attendance record.");
     }
   };
 
