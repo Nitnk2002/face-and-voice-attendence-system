@@ -35,13 +35,16 @@ def get_normalized_db_url(url: str, supabase_url: str = "") -> str:
 
 db_url = get_normalized_db_url(settings.DATABASE_URL, settings.SUPABASE_URL)
 
-engine = create_engine(
-    db_url,
-    pool_pre_ping=True,
-    pool_recycle=300,
-    pool_size=5,
-    max_overflow=10
-)
+if db_url.startswith("sqlite"):
+    engine = create_engine(db_url, connect_args={"check_same_thread": False})
+else:
+    engine = create_engine(
+        db_url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=5,
+        max_overflow=10
+    )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
