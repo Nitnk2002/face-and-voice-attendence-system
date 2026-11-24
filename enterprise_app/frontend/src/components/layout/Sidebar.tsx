@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { AppLogo } from "@/components/ui/AppLogo";
+import { getLoginPathForRole, logoutSession } from "@/lib/api";
 
 export type UserRole = "teacher" | "student" | "admin";
 
@@ -84,12 +85,12 @@ export function Sidebar({
 
   const currentNav = role === "admin" ? adminNav : role === "student" ? studentNav : teacherNav;
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (onLogout) {
       onLogout();
     } else {
-      localStorage.clear();
-      window.location.href = role === "admin" ? "/admin/login" : "/login";
+      await logoutSession();
+      window.location.href = getLoginPathForRole(role);
     }
   };
 

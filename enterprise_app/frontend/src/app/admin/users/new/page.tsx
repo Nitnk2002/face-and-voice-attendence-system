@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { UserPlus, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "lucide-react";
-import { getApiUrl } from "@/lib/api";
+import { authFetch } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -27,8 +27,8 @@ export default function NewUserPage() {
     setSuccessMsg("");
 
     try {
-      // Create user via backend auth API
-      const res = await fetch(getApiUrl("/api/v1/auth/signup"), {
+      // Provision user via admin-only backend auth API
+      const res = await authFetch("/api/v1/auth/admin/create-user", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

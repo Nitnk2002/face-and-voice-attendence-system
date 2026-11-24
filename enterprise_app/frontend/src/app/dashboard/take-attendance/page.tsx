@@ -21,7 +21,7 @@ import {
   Radio,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { getApiUrl } from "@/lib/api";
+import { authFetch } from "@/lib/api";
 import { WavRecorder } from "@/lib/audioRecorder";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -366,7 +366,7 @@ export default function TakeAttendancePage() {
         abortControllerRef.current = controller;
 
         try {
-          const response = await fetch(getApiUrl("/api/v1/attendance/scan-face"), {
+          const response = await authFetch("/api/v1/attendance/scan-face", {
             method: "POST",
             body: formData,
             signal: controller.signal,
@@ -492,7 +492,7 @@ export default function TakeAttendancePage() {
     formData.append("file", audioBlob, "voice.wav");
 
     try {
-      const response = await fetch(getApiUrl("/api/v1/attendance/scan-voice"), {
+      const response = await authFetch("/api/v1/attendance/scan-voice", {
         method: "POST",
         body: formData,
       });

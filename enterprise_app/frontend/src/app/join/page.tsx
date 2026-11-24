@@ -17,7 +17,7 @@ import {
   FileCheck2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { getApiUrl } from "@/lib/api";
+import { getApiUrl, getAuthHeaders } from "@/lib/api";
 import { WavRecorder } from "@/lib/audioRecorder";
 import { AppLogo } from "@/components/ui/AppLogo";
 
@@ -235,7 +235,11 @@ export default function JoinClassPage() {
             `/api/v1/enrollment/check-student?email=${encodeURIComponent(
               email.trim().toLowerCase()
             )}&roll_number=${encodeURIComponent(enrollmentNo.trim())}`
-          )
+          ),
+          {
+            headers: getAuthHeaders(),
+            credentials: "include",
+          }
         );
         if (checkRes.ok) {
           const info = await checkRes.json();
@@ -270,6 +274,8 @@ export default function JoinClassPage() {
 
       const res = await fetch(getApiUrl("/api/v1/enrollment/join-classroom"), {
         method: "POST",
+        headers: getAuthHeaders(),
+        credentials: "include",
         body: formData,
       });
 
@@ -314,6 +320,8 @@ export default function JoinClassPage() {
 
       const response = await fetch(getApiUrl("/api/v1/enrollment/join-classroom"), {
         method: "POST",
+        headers: getAuthHeaders(),
+        credentials: "include",
         body: formData,
       });
 

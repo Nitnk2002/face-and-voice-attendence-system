@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Lock, User, Layers, CheckCircle2, AlertCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { getApiUrl } from "@/lib/api";
+import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -70,11 +70,10 @@ export default function SettingsPage() {
     setPasswordError("");
 
     try {
-      const res = await fetch(getApiUrl("/api/v1/auth/change-password"), {
+      const res = await authFetch("/api/v1/auth/change-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: email.trim(),
           old_password: oldPassword,
           new_password: newPassword,
         }),

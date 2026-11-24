@@ -1,9 +1,19 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import { Sidebar, UserRole } from "./Sidebar";
 import { Topbar } from "./Topbar";
-import { refreshSessionToken } from "@/lib/api";
+import {
+  authFetch,
+  clearPortalSession,
+  getAccessToken,
+  getDashboardPathForRole,
+  getLoginPathForRole,
+  PortalRole,
+  refreshSessionToken,
+  setPortalSession,
+} from "@/lib/api";
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -12,31 +22,113 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ children, role, title }: DashboardLayoutProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userName, setUserName] = useState("Academic User");
+  const [authorized, setAuthorized] = useState(false);
 
-  // Multi-browser session renewal heartbeat
+  // Authoritative server-backed session & role verification
+  useEffect(() => {
+    let cancelled = false;
+
+    const verifySession = async () => {
+      if (typeof window === "undefined") return;
+
+      let token = getAccessToken();
+      if (!token) {
+        // Try refreshing via HttpOnly cookie before redirecting
+        token = await refreshSessionToken();
+      }
+
+      if (!token) {
+        if (!cancelled) {
+          clearPortalSession();
+          const next = pathname ? `?next=${encodeURIComponent(pathname)}` : "";
+          router.replace(`${getLoginPathForRole(role)}${next}`);
+        }
+        return;
+      }
+
+      try {
+        const res = await authFetch("/api/v1/auth/me", { method: "GET", cache: "no-store" });
+        if (!res.ok) {
+          if (!cancelled) {
+            clearPortalSession();
+            const next = pathname ? `?next=${encodeURIComponent(pathname)}` : "";
+            router.replace(`${getLoginPathForRole(role)}${next}`);
+          }
+          return;
+        }
+
+        const data = await res.json();
+        const user = data?.user;
+        if (!user || !user.role) {
+          if (!cancelled) {
+            clearPortalSession();
+            router.replace(getLoginPathForRole(role));
+          }
+          return;
+        }
+
+        // Sync latest authoritative user details and portal cookie
+        const activeToken = getAccessToken();
+        if (activeToken) {
+          setPortalSession(activeToken, user.role as PortalRole, user);
+        }
+
+        if (user.role !== role) {
+          if (!cancelled) {
+            router.replace(getDashboardPathForRole(user.role));
+          }
+          return;
+        }
+
+        if (!cancelled) {
+          setUserName(user.name || user.email?.split("@")[0] || "Academic User");
+          setAuthorized(true);
+        }
+      } catch {
+        // Network offline fallback: do not grant unverified access if token missing/expired
+        if (!cancelled) {
+          const fallbackName = localStorage.getItem("user_name");
+          if (fallbackName) setUserName(fallbackName);
+          const storedRole = localStorage.getItem("user_role");
+          if (storedRole === role) {
+            setAuthorized(true);
+          } else {
+            router.replace(getLoginPathForRole(role));
+          }
+        }
+      }
+    };
+
+    verifySession();
+    return () => {
+      cancelled = true;
+    };
+  }, [role, pathname, router]);
+
+  // Multi-browser independent session renewal heartbeat (HttpOnly refresh cookie)
   useEffect(() => {
     const checkAndRenewSession = async () => {
       if (typeof window === "undefined") return;
-      const token = localStorage.getItem("access_token") || localStorage.getItem("admin_token");
+      const token = getAccessToken();
       if (!token) return;
 
       try {
         const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
         const now = Date.now();
-        // If token expires within 15 minutes (or already expired within grace), renew it
-        if (payload?.exp && (payload.exp * 1000 - now < 15 * 60 * 1000)) {
+        // Renew when within 5 minutes of 15-min access token expiry
+        if (payload?.exp && payload.exp * 1000 - now < 5 * 60 * 1000) {
           await refreshSessionToken();
         }
       } catch {
-        // Token parsing error; ignore
+        // Ignore malformed token
       }
     };
 
-    checkAndRenewSession();
-    const interval = setInterval(checkAndRenewSession, 5 * 60 * 1000); // Check every 5 minutes
-
+    const interval = setInterval(checkAndRenewSession, 3 * 60 * 1000);
     const handleFocus = () => {
       checkAndRenewSession();
     };
@@ -50,24 +142,16 @@ export function DashboardLayout({ children, role, title }: DashboardLayoutProps)
     };
   }, []);
 
-  useEffect(() => {
-    // Attempt to read current user name or email from localStorage
-    if (typeof window !== "undefined") {
-      const storedName = localStorage.getItem("user_name");
-      const storedEmail = localStorage.getItem("user_email");
-      if (storedName) {
-        setUserName(storedName);
-      } else if (storedEmail) {
-        setUserName(storedEmail.split("@")[0]);
-      } else if (role === "admin") {
-        setUserName("System Admin");
-      } else if (role === "student") {
-        setUserName("Student");
-      } else {
-        setUserName("Faculty Member");
-      }
-    }
-  }, [role]);
+  if (!authorized) {
+    return (
+      <div className="min-h-screen bg-[#F8F9F7] text-[#172B4D] flex items-center justify-center p-6 antialiased">
+        <div className="bg-white border border-[#E5E9E6] rounded-2xl px-6 py-5 shadow-2xs flex items-center gap-3">
+          <span className="w-4 h-4 rounded-full border-2 border-[#176B5B] border-t-transparent animate-spin" />
+          <span className="text-xs font-semibold text-[#172B4D]">Verifying authorized session...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F8F9F7] text-[#172B4D] flex flex-col md:flex-row antialiased">

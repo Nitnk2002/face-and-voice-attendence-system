@@ -1,16 +1,26 @@
 import type { NextConfig } from "next";
 
+const devOrigins = (process.env.DEV_ORIGINS || "localhost,localhost:3000,127.0.0.1")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
 const nextConfig: NextConfig = {
   output: "standalone",
-  allowedDevOrigins: [
-    "10.104.56.74",
-    "10.104.56.74:3000",
-    "10.104.56.16",
-    "10.104.56.16:3000",
-    "localhost",
-    "localhost:3000",
-    "127.0.0.1",
-  ],
+  allowedDevOrigins: devOrigins,
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=()" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     const backendUrl = (process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
     return [

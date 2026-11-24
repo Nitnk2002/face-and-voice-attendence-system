@@ -4,10 +4,17 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ShieldAlert, Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle } from "lucide-react";
-import { getApiUrl, formatFetchError } from "@/lib/api";
+import {
+  getApiUrl,
+  formatFetchError,
+  setPortalSession,
+  validateReturnUrl,
+  getAccessToken,
+  getDashboardPathForRole,
+} from "@/lib/api";
 import { AppLogo } from "@/components/ui/AppLogo";
 
-function decodeJwtPayload(token: string): Record<string, any> | null {
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
     const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     return JSON.parse(atob(base64));
@@ -26,11 +33,12 @@ export default function AdminLoginPage() {
 
   useEffect(() => {
     try {
-      const token = localStorage.getItem("admin_token");
+      const token = getAccessToken();
       if (token) {
         const payload = decodeJwtPayload(token);
-        if (payload?.exp && payload.exp * 1000 > Date.now() && payload.role === "admin") {
-          router.replace("/admin/dashboard");
+        const exp = typeof payload?.exp === "number" ? payload.exp : 0;
+        if (exp * 1000 > Date.now() && typeof payload?.role === "string") {
+          router.replace(getDashboardPathForRole(payload.role));
         }
       }
     } catch {
@@ -45,12 +53,14 @@ export default function AdminLoginPage() {
 
     try {
       const params = new URLSearchParams();
-      params.append("username", email);
+      params.append("username", email.trim().toLowerCase());
       params.append("password", password);
+      params.append("portal", "admin");
 
       const res = await fetch(getApiUrl("/api/v1/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        credentials: "include",
         body: params.toString(),
       });
 
@@ -60,17 +70,14 @@ export default function AdminLoginPage() {
       }
 
       const data = await res.json();
-      const payload = decodeJwtPayload(data.access_token);
-
-      if (!payload || payload.role !== "admin") {
-        throw new Error("Access denied. This account does not possess institutional admin privileges.");
+      if (data.role !== "admin") {
+        throw new Error("Your account does not have permission to access this portal. Please use your assigned portal.");
       }
 
-      localStorage.setItem("admin_token", data.access_token);
-      localStorage.setItem("admin_role", payload.role);
-      localStorage.setItem("user_name", "System Administrator");
-      router.replace("/admin/dashboard");
-    } catch (err: any) {
+      setPortalSession(data.access_token, "admin", data.user || { name: "System Administrator", email });
+      const nextParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
+      router.replace(validateReturnUrl(nextParam, "admin"));
+    } catch (err: unknown) {
       setError(formatFetchError(err, "/api/v1/auth/login"));
     } finally {
       setLoading(false);

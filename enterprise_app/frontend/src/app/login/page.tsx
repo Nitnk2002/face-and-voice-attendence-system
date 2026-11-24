@@ -3,14 +3,21 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Eye, EyeOff, Lock, Mail, User, ArrowRight, AlertCircle, RefreshCw, ExternalLink, CheckCircle2 } from "lucide-react";
-import { getApiUrl, formatFetchError, checkBackendHealth, BackendHealthStatus } from "@/lib/api";
+import { Eye, EyeOff, Lock, Mail, ArrowRight, AlertCircle, RefreshCw, ExternalLink } from "lucide-react";
+import {
+  getApiUrl,
+  formatFetchError,
+  checkBackendHealth,
+  BackendHealthStatus,
+  setPortalSession,
+  validateReturnUrl,
+  getAccessToken,
+  getDashboardPathForRole,
+} from "@/lib/api";
 import { AppLogo } from "@/components/ui/AppLogo";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [isLogin, setIsLogin] = useState(true);
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -33,18 +40,11 @@ export default function LoginPage() {
   useEffect(() => {
     runHealthCheck();
     try {
-      const token = localStorage.getItem("access_token");
-      const role = localStorage.getItem("user_role");
+      const token = getAccessToken();
       if (token) {
         const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-        if (payload?.exp && payload.exp * 1000 > Date.now()) {
-          if (role === "admin" || payload.role === "admin") {
-            router.replace("/admin/dashboard");
-          } else if (role === "student" || payload.role === "student") {
-            router.replace("/student/dashboard");
-          } else {
-            router.replace("/dashboard");
-          }
+        if (payload?.exp && payload.exp * 1000 > Date.now() && payload?.role) {
+          router.replace(getDashboardPathForRole(payload.role));
         }
       }
     } catch {
@@ -58,69 +58,37 @@ export default function LoginPage() {
     setLoading(true);
 
     const loginEndpoint = "/api/v1/auth/login";
-    const signupEndpoint = "/api/v1/auth/signup";
 
     try {
-      if (isLogin) {
-        // OAuth2 password form request
-        const params = new URLSearchParams();
-        params.append("username", email);
-        params.append("password", password);
+      const params = new URLSearchParams();
+      params.append("username", email.trim().toLowerCase());
+      params.append("password", password);
+      params.append("portal", "teacher");
 
-        const res = await fetch(getApiUrl(loginEndpoint), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: params.toString(),
-        });
+      const res = await fetch(getApiUrl(loginEndpoint), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        credentials: "include",
+        body: params.toString(),
+      });
 
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.detail || "Invalid email or password");
-        }
-
-        const data = await res.json();
-        localStorage.setItem("access_token", data.access_token);
-        localStorage.setItem("user_role", data.role);
-        localStorage.setItem("user_email", email);
-
-        if (data.role === "student") {
-          router.replace("/student/dashboard");
-        } else if (data.role === "admin") {
-          localStorage.setItem("admin_token", data.access_token);
-          localStorage.setItem("admin_role", "admin");
-          router.replace("/admin/dashboard");
-        } else {
-          router.replace("/dashboard");
-        }
-      } else {
-        // Teacher / Faculty Sign-up
-        const res = await fetch(getApiUrl(signupEndpoint), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            name: name || "Faculty Member",
-            email,
-            password,
-            role: "teacher",
-          }),
-        });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.detail || "Registration failed. Email may already be in use.");
-        }
-
-        setIsLogin(true);
-        setError("");
-        alert("Account created successfully. Please sign in with your credentials.");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || "Invalid email or password");
       }
-    } catch (err: any) {
-      setError(formatFetchError(err, isLogin ? loginEndpoint : signupEndpoint));
-      // Re-probe health if fetch fails
+
+      const data = await res.json();
+      if (data.role !== "teacher") {
+        throw new Error("Your account does not have permission to access this portal. Please use your assigned portal.");
+      }
+
+      setPortalSession(data.access_token, "teacher", data.user || { email });
+      const nextParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
+      router.replace(validateReturnUrl(nextParam, "teacher"));
+    } catch (err: unknown) {
+      setError(formatFetchError(err, loginEndpoint));
       runHealthCheck();
     } finally {
       setLoading(false);
@@ -142,45 +110,13 @@ export default function LoginPage() {
 
       {/* Centered Auth Card */}
       <div className="max-w-md w-full mx-auto my-8 bg-white rounded-2xl border border-[#E5E9E6] p-7 sm:p-9 shadow-sm">
-        {/* Toggle Mode */}
-        <div className="flex p-1 bg-[#F4F6F4] rounded-xl mb-6 border border-[#E5E9E6]">
-          <button
-            type="button"
-            onClick={() => {
-              setIsLogin(true);
-              setError("");
-            }}
-            className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-              isLogin ? "bg-white text-[#172B4D] shadow-2xs" : "text-[#667085] hover:text-[#172B4D]"
-            }`}
-          >
-            Faculty Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setIsLogin(false);
-              setError("");
-            }}
-            className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-              !isLogin
-                ? "bg-white text-[#172B4D] shadow-2xs"
-                : "text-[#667085] hover:text-[#172B4D]"
-            }`}
-          >
-            Create Account
-          </button>
-        </div>
-
         <div className="mb-6 flex items-start justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-[#172B4D] tracking-tight">
-              {isLogin ? "Welcome back" : "Register faculty account"}
+              Faculty Sign In
             </h1>
             <p className="text-xs text-[#667085] mt-1">
-              {isLogin
-                ? "Access your assigned courses and live attendance kiosk."
-                : "Set up a new instructor profile to begin managing sessions."}
+              Access your assigned courses and live attendance kiosk. Faculty accounts are provisioned by your institutional administrator.
             </p>
           </div>
           {healthStatus?.online ? (
@@ -263,25 +199,6 @@ export default function LoginPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {!isLogin && (
-            <div>
-              <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
-                Full Name
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-[#8892A4] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  required
-                  placeholder="Prof. Kavita Sharma"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-white border border-[#D0D5DD] rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-[#172B4D] placeholder:text-[#8892A4] focus:outline-none focus:border-[#176B5B] focus:ring-1 focus:ring-[#176B5B] transition-all"
-                />
-              </div>
-            </div>
-          )}
-
           <div>
             <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
               Email Address
@@ -302,14 +219,12 @@ export default function LoginPage() {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-semibold text-[#172B4D]">Password</label>
-              {isLogin && (
-                <Link
-                  href="/forgot-password"
-                  className="text-[11px] font-medium text-[#176B5B] hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              )}
+              <Link
+                href="/forgot-password"
+                className="text-[11px] font-medium text-[#176B5B] hover:underline"
+              >
+                Forgot password?
+              </Link>
             </div>
             <div className="relative">
               <Lock className="w-4 h-4 text-[#8892A4] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -323,6 +238,7 @@ export default function LoginPage() {
               />
               <button
                 type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8892A4] hover:text-[#172B4D] focus:outline-none"
               >
@@ -336,7 +252,7 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full py-3 rounded-xl bg-[#176B5B] hover:bg-[#12584A] text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-2"
           >
-            <span>{loading ? "Processing..." : isLogin ? "Sign In to Dashboard" : "Register Account"}</span>
+            <span>{loading ? "Signing in..." : "Sign In to Dashboard"}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </form>
