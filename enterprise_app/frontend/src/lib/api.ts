@@ -110,7 +110,10 @@ export function clearPortalSession(): void {
 }
 
 export function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra || {}) };
+  const headers: Record<string, string> = {
+    "X-Requested-With": "XMLHttpRequest",
+    ...(extra || {}),
+  };
   const token = getAccessToken();
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
@@ -161,6 +164,7 @@ export const refreshSessionToken = async (): Promise<string | null> => {
   try {
     const res = await fetch(getApiUrl("/api/v1/auth/refresh"), {
       method: "POST",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
       credentials: "include",
     });
 
@@ -183,6 +187,9 @@ export const refreshSessionToken = async (): Promise<string | null> => {
  */
 export const authFetch = async (endpoint: string, init: RequestInit = {}): Promise<Response> => {
   const headers = new Headers(init.headers);
+  if (!headers.has("X-Requested-With")) {
+    headers.set("X-Requested-With", "XMLHttpRequest");
+  }
   const token = getAccessToken();
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);

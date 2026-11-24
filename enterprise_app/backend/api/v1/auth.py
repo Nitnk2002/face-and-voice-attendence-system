@@ -5,10 +5,11 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from core.dependencies import get_current_user, require_roles
+from core.dependencies import get_current_user, require_roles, verify_csrf_protection
 from core.rate_limit import get_client_ip, rate_limit
 from core.security import (
     create_access_token,
@@ -146,7 +147,7 @@ def student_signup(payload: StudentSignupRequest, db: Session = Depends(get_db))
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=pw_err)
 
     clean_email = payload.email.strip().lower()
-    existing = db.query(User).filter(User.email == clean_email).first()
+    existing = db.query(User).filter(func.lower(User.email) == clean_email).first()
     if existing:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered.")
 
@@ -178,7 +179,7 @@ def admin_create_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=pw_err)
 
     clean_email = payload.email.strip().lower()
-    existing = db.query(User).filter(User.email == clean_email).first()
+    existing = db.query(User).filter(func.lower(User.email) == clean_email).first()
     if existing:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered.")
 
@@ -214,7 +215,7 @@ def login_access_token(
     5. Issues a short-lived signed JWT access token.
     """
     clean_email = (form_data.username or "").strip().lower()
-    user = db.query(User).filter(User.email == clean_email).first()
+    user = db.query(User).filter(func.lower(User.email) == clean_email).first()
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -264,7 +265,10 @@ def get_me(current_user: User = Depends(get_current_user)):
     return {"user": _serialize_user(current_user)}
 
 
-@router.post("/refresh", dependencies=[Depends(rate_limit("refresh", 30, 60))])
+@router.post(
+    "/refresh",
+    dependencies=[Depends(rate_limit("refresh", 30, 60)), Depends(verify_csrf_protection)],
+)
 def refresh_access_token(
     request: Request,
     response: Response,
@@ -323,7 +327,7 @@ def refresh_access_token(
     }
 
 
-@router.post("/logout")
+@router.post("/logout", dependencies=[Depends(verify_csrf_protection)])
 def logout(
     response: Response,
     apni_refresh_token: Optional[str] = Cookie(None),
@@ -400,7 +404,7 @@ def forgot_password(
         "password recovery instructions have been initiated."
     )
 
-    user = db.query(User).filter(User.email == clean_email).first()
+    user = db.query(User).filter(func.lower(User.email) == clean_email).first()
     if not user:
         return {"message": generic_msg, "status": "processed"}
 

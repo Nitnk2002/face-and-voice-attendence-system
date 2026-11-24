@@ -1,11 +1,57 @@
 import uuid
 from typing import Callable, Optional
+from urllib.parse import urlparse
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
+from core.config import settings
 from core.security import decode_access_token
 from domain.models.user import User
 from domain.models.auth import UserSession
 from infrastructure.database import get_db
+
+
+def _extract_origin_from_referer(referer: Optional[str]) -> Optional[str]:
+    if not referer:
+        return None
+    try:
+        parsed = urlparse(referer)
+        if parsed.scheme and parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+    except Exception:
+        return None
+    return None
+
+
+def verify_csrf_protection(request: Request) -> None:
+    """
+    CSRF defense for endpoints relying on HttpOnly cookies (/refresh, /logout):
+    1. Requires custom header `X-Requested-With: XMLHttpRequest` (cannot be sent
+       cross-origin by HTML forms or simple requests without passing CORS preflight).
+    2. Validates `Origin` (or fallback `Referer`) against `settings.allowed_origins_list`
+       whenever present (and strictly requires a trusted Origin in production).
+    """
+    xrw = (request.headers.get("x-requested-with") or "").strip().lower()
+    if xrw != "xmlhttprequest":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF validation failed: missing required X-Requested-With header.",
+        )
+
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        origin = _extract_origin_from_referer(request.headers.get("referer")) or ""
+
+    if origin:
+        if origin not in settings.allowed_origins_list:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="CSRF validation failed: untrusted request origin.",
+            )
+    elif settings.is_production:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF validation failed: Origin header required in production.",
+        )
 
 
 def _extract_bearer_token(authorization: Optional[str]) -> Optional[str]:

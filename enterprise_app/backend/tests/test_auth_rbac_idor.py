@@ -19,6 +19,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import bcrypt
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -32,6 +33,9 @@ from domain.models.user import User
 from domain.models.auth import UserSession, PasswordResetToken
 from infrastructure.database import Base, get_db
 from main import app
+
+_ORIG_GENSALT = bcrypt.gensalt
+CSRF_HEADERS = {"X-Requested-With": "XMLHttpRequest", "Origin": "http://localhost:3000"}
 
 
 class _MockQuery:
@@ -64,12 +68,19 @@ class _MockQuery:
 class TestAuthRBACAndIDOR(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Use fast bcrypt work factor (rounds=4) in unit tests to prevent CPU timeouts while still exercising real bcrypt
+        bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _ORIG_GENSALT(rounds=4, prefix=prefix)
         cls.engine = create_engine(
             "sqlite:///:memory:",
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
-        cls.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=cls.engine)
+        cls.SessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            expire_on_commit=False,
+            bind=cls.engine,
+        )
         Base.metadata.create_all(bind=cls.engine)
 
         def override_get_db():
@@ -119,7 +130,7 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
         cls.student_b = User(
             id=uuid.uuid4(),
             name="Student Beta",
-            email="student.b@test.edu",
+            email="Student.MixedCase@Test.edu",
             hashed_password=get_password_hash("StudentPass123!"),
             role="student",
             custom_id="STU-02",
@@ -130,6 +141,7 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        bcrypt.gensalt = _ORIG_GENSALT
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=cls.engine)
 
@@ -258,20 +270,20 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
         tok_a = res_a.json()["access_token"]
         tok_b = res_b.json()["access_token"]
 
-        # Logout Browser A ONLY
-        out_a = browser_a.post("/api/v1/auth/logout")
+        # Logout Browser A ONLY (with required CSRF headers)
+        out_a = browser_a.post("/api/v1/auth/logout", headers=CSRF_HEADERS)
         self.assertEqual(out_a.status_code, 200)
 
         # Browser A's access token and refresh cookie are now revoked
         me_a = browser_a.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_a}"})
         self.assertEqual(me_a.status_code, 401)
-        ref_a = browser_a.post("/api/v1/auth/refresh")
+        ref_a = browser_a.post("/api/v1/auth/refresh", headers=CSRF_HEADERS)
         self.assertEqual(ref_a.status_code, 401)
 
         # Browser B remains completely active and can refresh independently!
         me_b = browser_b.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_b}"})
         self.assertEqual(me_b.status_code, 200)
-        ref_b = browser_b.post("/api/v1/auth/refresh")
+        ref_b = browser_b.post("/api/v1/auth/refresh", headers=CSRF_HEADERS)
         self.assertEqual(ref_b.status_code, 200)
         self.assertIn("access_token", ref_b.json())
 
@@ -287,7 +299,7 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
     # ── 5. Forgot / Reset Password (No Token Leak & Single-Use) ──────────────
 
     def test_09_forgot_password_never_leaks_token_and_reset_is_single_use(self):
-        res = self.client.post("/api/v1/auth/forgot-password", json={"email": "student.b@test.edu"})
+        res = self.client.post("/api/v1/auth/forgot-password", json={"email": "student.mixedcase@test.edu"})
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertNotIn("dev_reset_token", body)
@@ -397,6 +409,33 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
         evil_res = self.client.get("/health", headers={"Origin": "https://evil-attacker.example"})
         self.assertEqual(evil_res.status_code, 200)
         self.assertIsNone(evil_res.headers.get("access-control-allow-origin"))
+
+    def test_14_csrf_protection_on_refresh_and_logout_and_mixed_case_email(self):
+        # Mixed-case legacy Postgres email login succeeds cleanly (password updated in test_09)
+        login_res = self._login("student.mixedcase@test.edu", "NewStudentPass99!", "student")
+        self.assertEqual(login_res.status_code, 200)
+
+        # Missing X-Requested-With header on /refresh and /logout -> 403
+        no_hdr_refresh = self.client.post("/api/v1/auth/refresh", headers={"Origin": "http://localhost:3000"})
+        self.assertEqual(no_hdr_refresh.status_code, 403)
+        no_hdr_logout = self.client.post("/api/v1/auth/logout", headers={"Origin": "http://localhost:3000"})
+        self.assertEqual(no_hdr_logout.status_code, 403)
+
+        # Untrusted Origin on /refresh and /logout -> 403 even if X-Requested-With is forged
+        evil_refresh = self.client.post(
+            "/api/v1/auth/refresh",
+            headers={"X-Requested-With": "XMLHttpRequest", "Origin": "https://evil-attacker.example"},
+        )
+        self.assertEqual(evil_refresh.status_code, 403)
+        evil_logout = self.client.post(
+            "/api/v1/auth/logout",
+            headers={"X-Requested-With": "XMLHttpRequest", "Origin": "https://evil-attacker.example"},
+        )
+        self.assertEqual(evil_logout.status_code, 403)
+
+        # Trusted Origin + X-Requested-With succeeds
+        good_refresh = self.client.post("/api/v1/auth/refresh", headers=CSRF_HEADERS)
+        self.assertEqual(good_refresh.status_code, 200)
 
 
 if __name__ == "__main__":
