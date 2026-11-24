@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from core.audit import record_audit_event
 from core.config import settings
 from core.dependencies import get_current_user, require_roles, verify_csrf_protection
 from core.rate_limit import get_client_ip, rate_limit
@@ -159,6 +160,17 @@ def student_signup(payload: StudentSignupRequest, db: Session = Depends(get_db))
         custom_id=payload.custom_id.strip() if payload.custom_id else None,
     )
     db.add(new_user)
+    db.flush()
+    record_audit_event(
+        db,
+        actor_id=new_user.id,
+        actor_role="student",
+        action="STUDENT_SELF_REGISTERED",
+        resource_type="user",
+        resource_id=new_user.id,
+        outcome="SUCCESS",
+        metadata={"email": new_user.email},
+    )
     db.commit()
     db.refresh(new_user)
 
@@ -191,6 +203,17 @@ def admin_create_user(
         custom_id=payload.custom_id.strip() if payload.custom_id else None,
     )
     db.add(new_user)
+    db.flush()
+    record_audit_event(
+        db,
+        actor_id=current_admin.id,
+        actor_role="admin",
+        action="USER_PROVISIONED",
+        resource_type="user",
+        resource_id=new_user.id,
+        outcome="SUCCESS",
+        metadata={"email": new_user.email, "role": new_user.role},
+    )
     db.commit()
     db.refresh(new_user)
 

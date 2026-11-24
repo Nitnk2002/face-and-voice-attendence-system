@@ -84,8 +84,10 @@ def health_check():
     return {"status": "ok", "version": settings.VERSION}
 
 
-from api.v1 import auth, attendance, enrollment  # noqa: E402
+from api.v1 import auth, attendance, enrollment, admin, portal  # noqa: E402
 
 app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"])
 app.include_router(attendance.router, prefix=f"{settings.API_V1_STR}/attendance", tags=["attendance"])
 app.include_router(enrollment.router, prefix=f"{settings.API_V1_STR}/enrollment", tags=["enrollment"])
+app.include_router(admin.router, prefix=f"{settings.API_V1_STR}/admin", tags=["admin"])
+app.include_router(portal.router, prefix=f"{settings.API_V1_STR}/portal", tags=["portal"])

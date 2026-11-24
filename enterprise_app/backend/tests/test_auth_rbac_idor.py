@@ -31,6 +31,7 @@ from core.rate_limit import rate_limiter
 from core.security import create_access_token, get_password_hash, hash_token
 from domain.models.user import User
 from domain.models.auth import UserSession, PasswordResetToken
+from domain.models.attendance import Class
 from infrastructure.database import Base, get_db
 from main import app
 
@@ -135,7 +136,13 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
             role="student",
             custom_id="STU-02",
         )
-        db.add_all([cls.admin_user, cls.teacher_a, cls.teacher_b, cls.student_a, cls.student_b])
+        cls.class_a = Class(
+            id=uuid.uuid4(),
+            teacher_id=cls.teacher_a.id,
+            class_name="CS-101 Algorithms",
+            join_code="CS-101",
+        )
+        db.add_all([cls.admin_user, cls.teacher_a, cls.teacher_b, cls.student_a, cls.student_b, cls.class_a])
         db.commit()
         db.close()
 
@@ -351,22 +358,19 @@ class TestAuthRBACAndIDOR(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 403)
 
-        # 3. Teacher B attempting to mark attendance in Teacher A's classroom -> 403 (IDOR blocked!)
+        # 3. Teacher B attempting to mark attendance in Teacher A's classroom -> 403 (IDOR blocked via SQLAlchemy!)
         tb_tok = self._login("teacher.b@test.edu", "TeacherPass123!", "teacher").json()["access_token"]
-        fake_sb = MagicMock()
-        fake_sb.table.return_value = _MockQuery({"id": "cls-1", "teacher_id": str(self.teacher_a.id)})
-        with patch("api.v1.attendance.get_supabase", return_value=fake_sb):
-            res = self.client.post(
-                "/api/v1/attendance/",
-                headers={"Authorization": f"Bearer {tb_tok}"},
-                json={"class_id": "cls-1", "student_id": str(self.student_a.id)},
-            )
-            self.assertEqual(res.status_code, 403)
+        res = self.client.post(
+            "/api/v1/attendance/",
+            headers={"Authorization": f"Bearer {tb_tok}"},
+            json={"class_id": str(self.class_a.id), "student_id": str(self.student_a.id)},
+        )
+        self.assertEqual(res.status_code, 403)
 
         # 4. Unauthenticated /scan-face -> 401
         res = self.client.post(
             "/api/v1/attendance/scan-face",
-            data={"class_id": "cls-1"},
+            data={"class_id": str(self.class_a.id)},
             files={"file": ("cam.jpg", b"fake-jpeg", "image/jpeg")},
         )
         self.assertEqual(res.status_code, 401)

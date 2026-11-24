@@ -1,30 +1,46 @@
-from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, Query, status
 import base64
-import json
+import logging
 from typing import Optional
-from supabase import create_client, Client
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from core.anti_spoofing import detect_face_spoof, detect_voice_spoof
+from core.audit import record_audit_event
 from core.config import settings
 from core.dependencies import get_current_user, get_optional_user
+from core.face_utils import extract_face_info
 from core.rate_limit import rate_limit
 from core.security import LOCKED_PASSWORD_SENTINEL
-from domain.models.user import User
-from core.face_utils import encode_face_from_bytes, extract_face_info
 from core.voice_utils import encode_voice_from_bytes
-from core.anti_spoofing import detect_face_spoof, detect_voice_spoof
+from domain.models.attendance import Class, Enrollment, StudentBiometric
+from domain.models.user import User
+from infrastructure.database import get_db
 
+logger = logging.getLogger("apni_kaksha.enrollment")
 router = APIRouter()
 
-def get_supabase() -> Client:
-    return create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY)
 
-def fetch_one(query):
-    try:
-        res = query.limit(1).execute()
-        if res and res.data and len(res.data) > 0:
-            return res.data[0]
-    except Exception:
-        pass
-    return None
+@router.get("/validate-code", dependencies=[Depends(rate_limit("validate_code", 20, 60))])
+def validate_join_code(
+    code: str = Query(..., min_length=2, max_length=32),
+    db: Session = Depends(get_db),
+):
+    """
+    Validates a classroom join code server-side (replaces direct anon Supabase lookup on /join).
+    Returns only minimal classroom display metadata.
+    """
+    clean_code = code.strip().upper()
+    classroom = db.query(Class).filter(func.upper(Class.join_code) == clean_code).first()
+    if not classroom:
+        raise HTTPException(status_code=404, detail="Invalid classroom join code.")
+    return {
+        "id": str(classroom.id),
+        "class_name": classroom.class_name,
+        "join_code": classroom.join_code,
+    }
 
 
 @router.get("/check-student", dependencies=[Depends(rate_limit("check_student", 20, 60))])
@@ -32,6 +48,7 @@ async def check_student(
     email: Optional[str] = Query(None),
     roll_number: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Checks if a student already has a canonical profile and active biometrics.
@@ -52,31 +69,32 @@ async def check_student(
                 detail="You can only check your own biometric enrollment status.",
             )
 
-    sb = get_supabase()
-    query = sb.table("users").select("id, name, email, custom_id, role")
-
     if email:
-        user = fetch_one(query.eq("email", email.strip().lower()))
+        user = db.query(User).filter(func.lower(User.email) == email.strip().lower()).first()
     else:
-        user = fetch_one(query.eq("custom_id", roll_number.strip()))
+        user = db.query(User).filter(User.custom_id == roll_number.strip()).first()
 
     if not user:
         return {"exists": False, "has_biometrics": False}
-    # Check if student has active biometrics in centralized storage
-    bio_res = sb.table("student_biometrics").select("biometric_type").eq("student_id", user["id"]).eq("is_active", True).execute()
-    types = [b["biometric_type"] for b in (bio_res.data or [])]
+
+    bio_rows = (
+        db.query(StudentBiometric.biometric_type)
+        .filter(StudentBiometric.student_id == user.id, StudentBiometric.is_active.is_(True))
+        .all()
+    )
+    types = {row[0] for row in bio_rows}
     has_face = "face" in types
     has_voice = "voice" in types
 
     return {
         "exists": True,
-        "student_id": user["id"],
-        "name": user["name"],
-        "email": user["email"],
-        "roll_number": user["custom_id"],
+        "student_id": str(user.id),
+        "name": user.name,
+        "email": user.email,
+        "roll_number": user.custom_id,
         "has_biometrics": has_face and has_voice,
         "has_face": has_face,
-        "has_voice": has_voice
+        "has_voice": has_voice,
     }
 
 
@@ -86,11 +104,6 @@ async def process_biometrics(
     audio: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Receives student webcam photo and microphone WAV clip.
-    Runs anti-spoofing liveness verification, then generates face (ArcFace)
-    and voice embeddings, returning them along with base64 representations.
-    """
     photo_bytes = await photo.read()
     audio_bytes = await audio.read()
     if len(photo_bytes) > settings.MAX_IMAGE_UPLOAD_BYTES:
@@ -98,59 +111,51 @@ async def process_biometrics(
     if len(audio_bytes) > settings.MAX_AUDIO_UPLOAD_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Audio exceeds 3 MB limit.")
 
-    # 1. Process Face Embedding (InsightFace ArcFace 512-D)
     face_info = extract_face_info(photo_bytes)
     if face_info.get("ambiguous_multiple"):
         raise HTTPException(
             status_code=400,
-            detail="Multiple competing faces detected. Please ensure only one person is in the frame."
+            detail="Multiple competing faces detected. Please ensure only one person is in the frame.",
         )
 
     face_encoding = face_info.get("embedding")
     if not face_encoding:
         raise HTTPException(status_code=400, detail="No face detected in the photo. Please frame your face clearly and retry.")
 
-    # 2. Face Anti-Spoofing & Liveness Check (with exact bounding box)
     face_box = face_info.get("box")
     face_liveness = detect_face_spoof(photo_bytes, bbox=face_box)
     if not face_liveness["is_live"]:
         raise HTTPException(
             status_code=400,
-            detail=f"Anti-Spoofing Alert: Spoofed face detected ({face_liveness['spoof_type']}). Please face the camera live without photos or screens."
+            detail=f"Anti-Spoofing Alert: Spoofed face detected ({face_liveness['spoof_type']}). Please face the camera live without photos or screens.",
         )
 
-    # 3. Voice Anti-Spoofing Check
     voice_liveness = detect_voice_spoof(audio_bytes)
     if not voice_liveness["is_live"]:
         spoof_msg = voice_liveness.get("spoof_type", "")
         if "too short" in spoof_msg.lower() or "corrupt" in spoof_msg.lower():
             raise HTTPException(
                 status_code=400,
-                detail="Voice recording is too short or quiet. Please speak clearly for at least 2-3 seconds."
+                detail="Voice recording is too short or quiet. Please speak clearly for at least 2-3 seconds.",
             )
         elif spoof_msg not in ["None", ""]:
             raise HTTPException(
                 status_code=400,
-                detail=f"Anti-Spoofing Alert: Audio replay detected ({spoof_msg}). Please speak live into the microphone."
+                detail=f"Anti-Spoofing Alert: Audio replay detected ({spoof_msg}). Please speak live into the microphone.",
             )
 
-    # 4. Process Voice Embedding
     voice_encoding = encode_voice_from_bytes(audio_bytes)
     if not voice_encoding:
         raise HTTPException(
             status_code=400,
-            detail="Voice print could not be extracted. Please speak for at least 2 to 3 seconds in a clear voice."
+            detail="Voice print could not be extracted. Please speak for at least 2 to 3 seconds in a clear voice.",
         )
-
-    # 5. Base64 strings for storage review
-    photo_b64 = base64.b64encode(photo_bytes).decode("utf-8")
-    audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
 
     return {
         "face_encoding": face_encoding,
         "voice_encoding": voice_encoding,
-        "face_photo": photo_b64,
-        "voice_audio": audio_b64
+        "face_photo": base64.b64encode(photo_bytes).decode("utf-8"),
+        "voice_audio": base64.b64encode(audio_bytes).decode("utf-8"),
     }
 
 
@@ -164,24 +169,20 @@ async def join_classroom(
     photo: Optional[UploadFile] = File(None),
     audio: Optional[UploadFile] = File(None),
     current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
 ):
     """
-    Centralized enrollment handler:
-    - Rate-limited to prevent join-code brute force
-    - Resolves classroom by join code
-    - Resolves or creates canonical student identity
-    - Reuses existing biometric profile if available (no duplicate embeddings!)
-    - If new or updating, registers canonical biometric profile in student_biometrics
-    - Creates distinct classroom membership in enrollments
+    Atomic SQLAlchemy classroom enrollment & biometric registration handler:
+    1. Resolves classroom by join code.
+    2. Resolves or creates canonical student identity (never merges ambiguous email/roll conflicts).
+    3. Extracts & verifies live face + voice biometrics (or reuses active canonical templates).
+    4. Atomically deactivates prior biometrics, inserts new active biometrics, upserts active
+       classroom membership, and appends a tamper-evident audit log in a single DB transaction.
     """
-    sb = get_supabase()
-
-    # 1. Validate Classroom
-    classroom = fetch_one(sb.table("classes").select("id, class_name, join_code").eq("join_code", join_code.strip().upper()))
+    classroom = db.query(Class).filter(func.upper(Class.join_code) == join_code.strip().upper()).first()
     if not classroom:
         raise HTTPException(status_code=404, detail="Invalid classroom join code.")
 
-    # 2. Resolve Canonical Student Identity in users
     email_clean = email.strip().lower()
     roll_clean = enrollment_no.strip()
 
@@ -191,41 +192,43 @@ async def join_classroom(
             detail="Authenticated students can only enroll using their own account email.",
         )
 
-    user = fetch_one(sb.table("users").select("id, name, email, custom_id").eq("email", email_clean))
-    if not user and roll_clean:
-        user = fetch_one(sb.table("users").select("id, name, email, custom_id").eq("custom_id", roll_clean))
+    user_by_email = db.query(User).filter(func.lower(User.email) == email_clean).first()
+    user_by_roll = db.query(User).filter(User.custom_id == roll_clean).first() if roll_clean else None
 
-    if not user:
-        create_res = sb.table("users").insert({
-            "name": name.strip(),
-            "email": email_clean,
-            "hashed_password": LOCKED_PASSWORD_SENTINEL,
-            "role": "student",
-            "custom_id": roll_clean
-        }).execute()
-        if not create_res.data:
-            raise HTTPException(status_code=500, detail="Could not create student profile.")
-        student_id = create_res.data[0]["id"]
-    else:
-        student_id = user["id"]
-        # Update custom_id if missing
-        if not user.get("custom_id") and roll_clean:
-            sb.table("users").update({"custom_id": roll_clean}).eq("id", student_id).execute()
+    # Never silently merge two distinct accounts if email and roll belong to different users!
+    if user_by_email and user_by_roll and user_by_email.id != user_by_roll.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Enrollment number is already associated with a different student account. Please contact your instructor.",
+        )
 
-    # 3. Handle Biometrics (Deduplication Check)
-    bio_res = sb.table("student_biometrics").select("biometric_type").eq("student_id", student_id).eq("is_active", True).execute()
-    active_types = [b["biometric_type"] for b in (bio_res.data or [])]
+    existing_user = user_by_email or user_by_roll
+
+    # Pre-compute biometrics BEFORE opening DB mutations so slow CV never holds row locks
+    active_types = set()
+    if existing_user:
+        rows = (
+            db.query(StudentBiometric.biometric_type)
+            .filter(StudentBiometric.student_id == existing_user.id, StudentBiometric.is_active.is_(True))
+            .all()
+        )
+        active_types = {r[0] for r in rows}
+
     has_valid_biometrics = ("face" in active_types) and ("voice" in active_types)
-
     biometrics_reused = False
+    face_enc = None
+    voice_enc = None
+    photo_b64 = None
+    audio_b64 = None
 
     if has_valid_biometrics and reuse_existing and (photo is None or audio is None):
-        # Student already has canonical biometrics; reuse them!
         biometrics_reused = True
     else:
-        # Student needs biometrics registered or updated
         if photo is None or audio is None:
-            raise HTTPException(status_code=400, detail="Biometric registration requires camera capture and microphone recording.")
+            raise HTTPException(
+                status_code=400,
+                detail="Biometric registration requires camera capture and microphone recording.",
+            )
 
         photo_bytes = await photo.read()
         audio_bytes = await audio.read()
@@ -234,7 +237,6 @@ async def join_classroom(
         if len(audio_bytes) > settings.MAX_AUDIO_UPLOAD_BYTES:
             raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Audio exceeds 3 MB limit.")
 
-        # Face extraction FIRST — we need the bounding box for MiniFASNet
         face_info = extract_face_info(photo_bytes)
         if face_info.get("ambiguous_multiple"):
             raise HTTPException(status_code=400, detail="Multiple competing faces detected. Frame one person clearly.")
@@ -242,120 +244,136 @@ async def join_classroom(
             raise HTTPException(status_code=400, detail="No face detected in photo. Please face the camera clearly in good lighting.")
 
         face_enc = face_info["embedding"]
-        face_box = face_info.get("box")
-
-        # Face anti-spoofing WITH precise bounding box from face detection
-        face_liveness = detect_face_spoof(photo_bytes, bbox=face_box)
+        face_liveness = detect_face_spoof(photo_bytes, bbox=face_info.get("box"))
         if not face_liveness["is_live"]:
             raise HTTPException(status_code=400, detail=f"Anti-Spoofing Alert: {face_liveness['spoof_type']}")
 
-        photo_b64 = base64.b64encode(photo_bytes).decode("utf-8")
-
-        # Voice verification
         voice_liveness = detect_voice_spoof(audio_bytes)
         if not voice_liveness["is_live"]:
             spoof_msg = voice_liveness.get("spoof_type", "")
-            if "too short" in spoof_msg.lower() or "corrupt" in spoof_msg.lower():
+            if spoof_msg and spoof_msg != "None":
                 raise HTTPException(status_code=400, detail=spoof_msg)
-            elif "too quiet" in spoof_msg.lower() or "silent" in spoof_msg.lower():
-                raise HTTPException(status_code=400, detail=spoof_msg)
-            elif "clipping" in spoof_msg.lower():
-                raise HTTPException(status_code=400, detail=spoof_msg)
-            elif "noise" in spoof_msg.lower():
-                raise HTTPException(status_code=400, detail=spoof_msg)
-            elif spoof_msg not in ["None", ""]:
-                raise HTTPException(status_code=400, detail=f"Voice Anti-Spoofing: {spoof_msg}")
 
         voice_enc = encode_voice_from_bytes(audio_bytes)
         if not voice_enc:
             raise HTTPException(status_code=400, detail="Voice print could not be extracted. Please speak clearly for 2-3 seconds.")
+
+        photo_b64 = base64.b64encode(photo_bytes).decode("utf-8")
         audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
 
-        # Atomically deactivate old profiles and insert new active profiles in student_biometrics
-        sb.table("student_biometrics").update({"is_active": False}).eq("student_id", student_id).execute()
-
-        sb.table("student_biometrics").insert([
-            {
-                "student_id": student_id,
-                "biometric_type": "face",
-                "embedding": face_enc,
-                "model_name": "insightface_buffalo_sc_arcface",
-                "model_version": "1.0",
-                "embedding_dimension": 512,
-                "sample_data": photo_b64,
-                "is_active": True
-            },
-            {
-                "student_id": student_id,
-                "biometric_type": "voice",
-                "embedding": voice_enc,
-                "model_name": "spectral_fft_256",
-                "model_version": "1.0",
-                "embedding_dimension": 256,
-                "sample_data": audio_b64,
-                "is_active": True
-            }
-        ]).execute()
-
-    # 4. Create Classroom Membership (enrollments table as pure junction)
-    # Use explicit check-then-insert with DB unique constraint as safety net
+    # Single atomic database transaction for identity + biometrics + enrollment + audit log
     try:
-        existing_enrollment = fetch_one(
-            sb.table("enrollments")
-            .select("id, status")
-            .eq("class_id", classroom["id"])
-            .eq("student_id", student_id)
-        )
-
-        if existing_enrollment:
-            # Membership already exists — reactivate if inactive
-            if existing_enrollment.get("status") != "active":
-                sb.table("enrollments").update({"status": "active"}).eq("id", existing_enrollment["id"]).execute()
+        if not existing_user:
+            student = User(
+                name=name.strip(),
+                email=email_clean,
+                hashed_password=LOCKED_PASSWORD_SENTINEL,
+                role="student",
+                custom_id=roll_clean or None,
+                is_active=True,
+            )
+            db.add(student)
+            db.flush()
         else:
-            # Insert new membership
+            student = existing_user
+            if not student.custom_id and roll_clean:
+                student.custom_id = roll_clean
+                db.flush()
+
+        if not biometrics_reused:
+            db.query(StudentBiometric).filter(
+                StudentBiometric.student_id == student.id,
+                StudentBiometric.is_active.is_(True),
+            ).update({"is_active": False}, synchronize_session=False)
+            db.flush()
+
+            db.add_all(
+                [
+                    StudentBiometric(
+                        student_id=student.id,
+                        biometric_type="face",
+                        embedding=face_enc,
+                        model_name="insightface_buffalo_sc_arcface",
+                        model_version="1.0",
+                        embedding_dimension=512,
+                        sample_data=photo_b64,
+                        is_active=True,
+                    ),
+                    StudentBiometric(
+                        student_id=student.id,
+                        biometric_type="voice",
+                        embedding=voice_enc,
+                        model_name="spectral_fft_256",
+                        model_version="1.0",
+                        embedding_dimension=len(voice_enc),
+                        sample_data=audio_b64,
+                        is_active=True,
+                    ),
+                ]
+            )
+            db.flush()
+
+        existing_enrollment = (
+            db.query(Enrollment)
+            .filter(Enrollment.class_id == classroom.id, Enrollment.student_id == student.id)
+            .first()
+        )
+        if existing_enrollment:
+            if existing_enrollment.status != "active":
+                existing_enrollment.status = "active"
+                db.flush()
+            enrollment_row = existing_enrollment
+        else:
             try:
-                sb.table("enrollments").insert({
-                    "class_id": classroom["id"],
-                    "student_id": student_id,
-                    "status": "active"
-                }).execute()
-            except Exception as insert_err:
-                # Handle race condition: another request may have inserted between check and insert.
-                # The DB unique constraint on (class_id, student_id) will reject the duplicate.
-                # Verify the membership exists and reactivate if needed.
-                err_str = str(insert_err).lower()
-                if "duplicate" in err_str or "unique" in err_str or "conflict" in err_str or "23505" in err_str:
-                    race_enroll = fetch_one(
-                        sb.table("enrollments")
-                        .select("id, status")
-                        .eq("class_id", classroom["id"])
-                        .eq("student_id", student_id)
+                with db.begin_nested():
+                    enrollment_row = Enrollment(
+                        class_id=classroom.id,
+                        student_id=student.id,
+                        status="active",
                     )
-                    if race_enroll and race_enroll.get("status") != "active":
-                        sb.table("enrollments").update({"status": "active"}).eq("id", race_enroll["id"]).execute()
-                    elif not race_enroll:
-                        raise HTTPException(
-                            status_code=500,
-                            detail="Could not create classroom membership. Please try again."
-                        )
-                else:
-                    raise HTTPException(
-                        status_code=500,
-                        detail="Could not complete classroom enrollment. Please try again."
-                    )
+                    db.add(enrollment_row)
+                    db.flush()
+            except IntegrityError:
+                enrollment_row = (
+                    db.query(Enrollment)
+                    .filter(Enrollment.class_id == classroom.id, Enrollment.student_id == student.id)
+                    .first()
+                )
+                if enrollment_row and enrollment_row.status != "active":
+                    enrollment_row.status = "active"
+                    db.flush()
+
+        record_audit_event(
+            db,
+            actor_id=current_user.id if current_user else student.id,
+            actor_role=current_user.role if current_user else "student",
+            action="STUDENT_ENROLLED",
+            resource_type="enrollment",
+            resource_id=enrollment_row.id if enrollment_row else None,
+            outcome="SUCCESS",
+            metadata={
+                "class_id": str(classroom.id),
+                "student_id": str(student.id),
+                "biometrics_reused": biometrics_reused,
+            },
+        )
+        db.commit()
     except HTTPException:
+        db.rollback()
         raise
-    except Exception as e:
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Atomic classroom enrollment transaction rolled back: %s", exc)
         raise HTTPException(
             status_code=500,
-            detail=f"Could not link student to classroom. Please try again or contact your instructor."
+            detail="Could not complete classroom enrollment. No partial changes were saved; please try again.",
         )
 
     return {
         "success": True,
-        "student_id": student_id,
-        "class_id": classroom["id"],
-        "class_name": classroom["class_name"],
+        "student_id": str(student.id),
+        "class_id": str(classroom.id),
+        "class_name": classroom.class_name,
         "biometrics_reused": biometrics_reused,
-        "message": f"Successfully enrolled in {classroom['class_name']}! Biometrics are active."
+        "message": f"Successfully enrolled in {classroom.class_name}! Biometrics are active.",
     }
