@@ -95,9 +95,9 @@ export function Sidebar({
   };
 
   const navContent = (
-    <div className="flex flex-col h-full bg-white border-r border-[#E5E9E6]">
+    <div className="flex flex-col h-full bg-white dark:bg-[#111C24] border-r border-[#E5E9E6] dark:border-[#1E2E3B] transition-colors">
       {/* Sidebar Header */}
-      <div className="h-16 px-6 border-b border-[#E5E9E6] flex items-center justify-between">
+      <div className="h-16 px-6 border-b border-[#E5E9E6] dark:border-[#1E2E3B] flex items-center justify-between">
         <AppLogo
           href={role === "admin" ? "/admin/dashboard" : role === "student" ? "/student/dashboard" : "/dashboard"}
           subtitle={role === "admin" ? "Admin Portal" : role === "student" ? "Student Hub" : "Faculty Suite"}
@@ -105,8 +105,10 @@ export function Sidebar({
         />
         {onMobileClose && (
           <button
+            type="button"
+            aria-label="Close Navigation"
             onClick={onMobileClose}
-            className="md:hidden p-1.5 rounded-lg text-[#667085] hover:text-[#172B4D] hover:bg-[#F4F6F4]"
+            className="md:hidden p-1.5 rounded-lg text-[#526077] dark:text-slate-400 hover:text-[#172B4D] dark:hover:text-white hover:bg-[#F4F6F4] dark:hover:bg-[#172631]"
           >
             <X className="w-5 h-5" />
           </button>
@@ -114,30 +116,42 @@ export function Sidebar({
       </div>
 
       {/* Nav Section */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 space-y-1">
-        <div className="text-[10px] font-bold text-[#8892A4] uppercase tracking-wider px-3 mb-2">
+      <div className="flex-1 overflow-y-auto px-3.5 py-6 space-y-1">
+        <div className="text-[10px] font-bold text-[#667085] dark:text-slate-500 uppercase tracking-wider px-3 mb-2">
           {role === "admin" ? "Administration" : role === "student" ? "Academic Portal" : "Classroom Management"}
         </div>
         {currentNav.map((item) => {
-          const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
+          const isActive = pathname === item.href || (item.href !== "/dashboard" && item.href !== "/admin/dashboard" && item.href !== "/student/dashboard" && pathname.startsWith(item.href));
 
           return (
             <Link
               key={item.href}
               href={item.href}
               onClick={onMobileClose}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              className={`group relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                 isActive
-                  ? "bg-[#E7F3EF] text-[#176B5B] shadow-2xs"
-                  : "text-[#667085] hover:text-[#172B4D] hover:bg-[#F8F9F7]"
+                  ? "bg-[#E7F3EF] dark:bg-[#176B5B]/25 text-[#176B5B] dark:text-[#2DD4BF] shadow-2xs"
+                  : "text-[#526077] dark:text-slate-400 hover:text-[#172B4D] dark:hover:text-slate-100 hover:bg-[#F8F9F7] dark:hover:bg-[#172631]"
               }`}
             >
+              {isActive && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[#176B5B] dark:bg-[#2DD4BF]" />
+              )}
               <div className="flex items-center gap-3">
-                <span className={isActive ? "text-[#176B5B]" : "text-[#8892A4]"}>{item.icon}</span>
+                <span
+                  className={`transition-transform duration-150 group-hover:scale-110 ${
+                    isActive
+                      ? "text-[#176B5B] dark:text-[#2DD4BF]"
+                      : "text-[#667085] dark:text-slate-500 group-hover:text-[#176B5B] dark:group-hover:text-[#2DD4BF]"
+                  }`}
+                >
+                  {item.icon}
+                </span>
                 <span>{item.label}</span>
               </div>
               {item.badge && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#176B5B] text-white">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#176B5B] text-white">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#2DD4BF] animate-ping" />
                   {item.badge}
                 </span>
               )}
@@ -147,21 +161,23 @@ export function Sidebar({
       </div>
 
       {/* User Card & Logout Footer */}
-      <div className="p-4 border-t border-[#E5E9E6] bg-[#F8F9F7]/70">
+      <div className="p-4 border-t border-[#E5E9E6] dark:border-[#1E2E3B] bg-[#F8F9F7]/70 dark:bg-[#0B1319]/60">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#172B4D] text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#172B4D] to-[#176B5B] text-white flex items-center justify-center font-bold text-xs shrink-0">
               {userName.substring(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-[#172B4D] truncate">{userName}</div>
-              <div className="text-[10px] text-[#667085] truncate capitalize">{role}</div>
+              <div className="text-xs font-bold text-[#172B4D] dark:text-slate-100 truncate">{userName}</div>
+              <div className="text-[10px] text-[#526077] dark:text-slate-400 truncate capitalize">{role}</div>
             </div>
           </div>
           <button
+            type="button"
             onClick={handleLogout}
+            aria-label="Sign Out"
             title="Sign Out"
-            className="p-1.5 rounded-lg text-[#667085] hover:text-[#C2413B] hover:bg-white transition-colors"
+            className="p-1.5 rounded-lg text-[#526077] dark:text-slate-400 hover:text-[#C2413B] dark:hover:text-[#F87171] hover:bg-white dark:hover:bg-[#172631] transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>

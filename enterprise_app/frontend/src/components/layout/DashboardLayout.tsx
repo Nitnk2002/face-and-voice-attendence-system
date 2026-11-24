@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Sidebar, UserRole } from "./Sidebar";
 import { Topbar } from "./Topbar";
+import { CommandPalette } from "./CommandPalette";
 import {
   authFetch,
   clearPortalSession,
@@ -25,8 +26,21 @@ export function DashboardLayout({ children, role, title }: DashboardLayoutProps)
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [userName, setUserName] = useState("Academic User");
   const [authorized, setAuthorized] = useState(false);
+
+  // Global Ctrl+K / Cmd+K Command Palette shortcut
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Authoritative server-backed session & role verification
   useEffect(() => {
@@ -144,17 +158,17 @@ export function DashboardLayout({ children, role, title }: DashboardLayoutProps)
 
   if (!authorized) {
     return (
-      <div className="min-h-screen bg-[#F8F9F7] text-[#172B4D] flex items-center justify-center p-6 antialiased">
-        <div className="bg-white border border-[#E5E9E6] rounded-2xl px-6 py-5 shadow-2xs flex items-center gap-3">
-          <span className="w-4 h-4 rounded-full border-2 border-[#176B5B] border-t-transparent animate-spin" />
-          <span className="text-xs font-semibold text-[#172B4D]">Verifying authorized session...</span>
+      <div className="min-h-screen bg-[#F8F9F7] dark:bg-[#0B1319] text-[#172B4D] dark:text-slate-100 flex items-center justify-center p-6 antialiased">
+        <div className="bg-white dark:bg-[#111C24] border border-[#E5E9E6] dark:border-[#1E2E3B] rounded-2xl px-6 py-5 shadow-2xs flex items-center gap-3">
+          <span className="w-4 h-4 rounded-full border-2 border-[#176B5B] dark:border-[#2DD4BF] border-t-transparent animate-spin" />
+          <span className="text-xs font-semibold">Verifying authorized session...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9F7] text-[#172B4D] flex flex-col md:flex-row antialiased">
+    <div className="min-h-screen bg-[#F8F9F7] dark:bg-[#0B1319] text-[#172B4D] dark:text-slate-100 flex flex-col md:flex-row antialiased transition-colors">
       {/* Sidebar */}
       <Sidebar
         role={role}
@@ -169,10 +183,18 @@ export function DashboardLayout({ children, role, title }: DashboardLayoutProps)
           role={role}
           userName={userName}
           onMobileMenuOpen={() => setMobileOpen(true)}
+          onOpenCommandPalette={() => setCommandOpen(true)}
           title={title}
         />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
+
+      {/* Ctrl+K Interactive Command Palette */}
+      <CommandPalette
+        role={role}
+        isOpen={commandOpen}
+        onClose={() => setCommandOpen(false)}
+      />
     </div>
   );
 }
