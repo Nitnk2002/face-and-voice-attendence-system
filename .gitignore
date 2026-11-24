@@ -22,6 +22,8 @@ dist/
 .env.*.local
 *.pem
 *.key
+backups/
+enterprise_app/backend/backups/
 
 # OS & IDE
 .vscode/

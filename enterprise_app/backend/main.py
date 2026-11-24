@@ -19,41 +19,13 @@ app = FastAPI(
     redoc_url=None if settings.is_production else "/redoc",
 )
 
-# Initialize database tables and schema migrations safely on startup
+# Register ORM metadata (schema changes are managed via explicit migrations in migrations/)
 try:
-    from infrastructure.database import Base, engine
-    from domain.models import user, attendance, auth as auth_models  # noqa: F401
-    Base.metadata.create_all(bind=engine)
-
-    # Ensure 'admin' is an allowed role
-    from sqlalchemy import text
-    with engine.connect() as conn:
-        conn.execute(text("""
-            DO $$ BEGIN
-                IF EXISTS (
-                    SELECT 1 FROM information_schema.table_constraints
-                    WHERE table_name='users' AND constraint_name='users_role_check'
-                ) THEN
-                    ALTER TABLE users DROP CONSTRAINT users_role_check;
-                END IF;
-            END $$;
-        """))
-        conn.execute(text("""
-            DO $$ BEGIN
-                IF NOT EXISTS (
-                    SELECT 1 FROM information_schema.table_constraints
-                    WHERE table_name='users' AND constraint_name='users_role_check_v2'
-                ) THEN
-                    ALTER TABLE users ADD CONSTRAINT users_role_check_v2
-                    CHECK (role IN ('teacher', 'student', 'admin'));
-                END IF;
-            END $$;
-        """))
-        conn.commit()
-    logger.info("[STARTUP] Database connection and schema verification successful.")
-except Exception as db_init_err:
-    logger.warning("[STARTUP WARNING] Database initialization encountered an error: %s", db_init_err)
-    logger.warning("[STARTUP WARNING] The application will continue running so health endpoints remain responsive.")
+    from infrastructure.database import Base
+    from domain.models import user, attendance, auth as auth_models, audit as audit_models  # noqa: F401
+    logger.info("[STARTUP] ORM models registered (%d tables).", len(Base.metadata.tables))
+except Exception as model_err:
+    logger.warning("[STARTUP WARNING] Model registration issue: %s", model_err)
 
 
 # Strict CORS allowlist (never wildcard with credentials)

@@ -222,6 +222,11 @@ def login_access_token(
             detail="Incorrect email or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if not getattr(user, "is_active", True):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is deactivated. Please contact your administrator.",
+        )
 
     if portal:
         clean_portal = portal.strip().lower()
@@ -297,13 +302,13 @@ def refresh_access_token(
         )
 
     user = db.query(User).filter(User.id == session_row.user_id).first()
-    if not user:
+    if not user or not getattr(user, "is_active", True):
         session_row.revoked_at = now
         db.commit()
         _clear_refresh_cookie(response)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account not found.",
+            detail="User account not found or deactivated.",
         )
 
     # Rotate opaque refresh token on this session row (other browsers remain unaffected)
