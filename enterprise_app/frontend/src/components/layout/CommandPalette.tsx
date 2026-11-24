@@ -120,8 +120,15 @@ export function CommandPalette({ role, isOpen, onClose }: CommandPaletteProps) {
 
   useEffect(() => {
     if (!isOpen) return;
-    setQuery("");
-    setSelectedIndex(0);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setQuery("");
+      setSelectedIndex(0);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   useEffect(() => {

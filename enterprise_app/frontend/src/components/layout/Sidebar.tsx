@@ -44,7 +44,6 @@ interface SidebarProps {
 export function Sidebar({
   role,
   userName = "User",
-  userEmail = "",
   mobileOpen = false,
   onMobileClose,
   onLogout,

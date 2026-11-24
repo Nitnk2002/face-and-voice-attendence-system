@@ -20,19 +20,26 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("ak_theme") as Theme | null;
-      const initial: Theme =
-        saved === "dark" || saved === "light"
-          ? saved
-          : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light";
-      setThemeState(initial);
-      document.documentElement.classList.toggle("dark", initial === "dark");
-    } catch {
-      // Fallback to light
-    }
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const saved = localStorage.getItem("ak_theme") as Theme | null;
+        const initial: Theme =
+          saved === "dark" || saved === "light"
+            ? saved
+            : window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        setThemeState(initial);
+        document.documentElement.classList.toggle("dark", initial === "dark");
+      } catch {
+        // Fallback to light
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const setTheme = (next: Theme) => {
