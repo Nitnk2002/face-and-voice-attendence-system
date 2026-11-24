@@ -20,23 +20,23 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   return (
-    <div className="mb-8">
+    <div className="mb-8 animate-fade-up">
       {backHref && (
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#667085] hover:text-[#172B4D] mb-3 transition-colors"
+          className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[#526077] dark:text-slate-400 hover:text-[#176B5B] dark:hover:text-[#2DD4BF] mb-3 transition-colors"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
+          <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
           <span>{backLabel}</span>
         </Link>
       )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D] tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#172B4D] dark:text-slate-100 tracking-tight">
             {title}
           </h1>
           {description && (
-            <p className="text-xs sm:text-sm text-[#667085] mt-1 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#526077] dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
               {description}
             </p>
           )}
