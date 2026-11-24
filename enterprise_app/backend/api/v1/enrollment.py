@@ -1,9 +1,13 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Query
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, Query, status
 import base64
 import json
 from typing import Optional
 from supabase import create_client, Client
 from core.config import settings
+from core.dependencies import get_current_user, get_optional_user
+from core.rate_limit import rate_limit
+from core.security import LOCKED_PASSWORD_SENTINEL
+from domain.models.user import User
 from core.face_utils import encode_face_from_bytes, extract_face_info
 from core.voice_utils import encode_voice_from_bytes
 from core.anti_spoofing import detect_face_spoof, detect_voice_spoof
@@ -23,17 +27,30 @@ def fetch_one(query):
     return None
 
 
-@router.get("/check-student")
+@router.get("/check-student", dependencies=[Depends(rate_limit("check_student", 20, 60))])
 async def check_student(
     email: Optional[str] = Query(None),
-    roll_number: Optional[str] = Query(None)
+    roll_number: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Checks if a student already has a canonical profile and active biometrics.
-    Enables biometric reuse when an existing student joins another classroom.
+    Requires authentication; students may only query their own email/roll number.
     """
     if not email and not roll_number:
         raise HTTPException(status_code=400, detail="Email or roll number required.")
+
+    if current_user.role == "student":
+        if email and email.strip().lower() != current_user.email.strip().lower():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only check your own biometric enrollment status.",
+            )
+        if roll_number and (current_user.custom_id or "").strip() != roll_number.strip():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only check your own biometric enrollment status.",
+            )
 
     sb = get_supabase()
     query = sb.table("users").select("id, name, email, custom_id, role")
@@ -63,10 +80,11 @@ async def check_student(
     }
 
 
-@router.post("/process-biometrics")
+@router.post("/process-biometrics", dependencies=[Depends(rate_limit("process_biometrics", 15, 60))])
 async def process_biometrics(
     photo: UploadFile = File(...),
-    audio: UploadFile = File(...)
+    audio: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Receives student webcam photo and microphone WAV clip.
@@ -75,6 +93,10 @@ async def process_biometrics(
     """
     photo_bytes = await photo.read()
     audio_bytes = await audio.read()
+    if len(photo_bytes) > settings.MAX_IMAGE_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Photo exceeds 5 MB limit.")
+    if len(audio_bytes) > settings.MAX_AUDIO_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Audio exceeds 3 MB limit.")
 
     # 1. Process Face Embedding (InsightFace ArcFace 512-D)
     face_info = extract_face_info(photo_bytes)
@@ -132,7 +154,7 @@ async def process_biometrics(
     }
 
 
-@router.post("/join-classroom")
+@router.post("/join-classroom", dependencies=[Depends(rate_limit("join_classroom", 10, 60))])
 async def join_classroom(
     join_code: str = Form(...),
     name: str = Form(...),
@@ -140,10 +162,12 @@ async def join_classroom(
     enrollment_no: str = Form(...),
     reuse_existing: bool = Form(False),
     photo: Optional[UploadFile] = File(None),
-    audio: Optional[UploadFile] = File(None)
+    audio: Optional[UploadFile] = File(None),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
     """
     Centralized enrollment handler:
+    - Rate-limited to prevent join-code brute force
     - Resolves classroom by join code
     - Resolves or creates canonical student identity
     - Reuses existing biometric profile if available (no duplicate embeddings!)
@@ -161,6 +185,12 @@ async def join_classroom(
     email_clean = email.strip().lower()
     roll_clean = enrollment_no.strip()
 
+    if current_user and current_user.role == "student" and email_clean != current_user.email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Authenticated students can only enroll using their own account email.",
+        )
+
     user = fetch_one(sb.table("users").select("id, name, email, custom_id").eq("email", email_clean))
     if not user and roll_clean:
         user = fetch_one(sb.table("users").select("id, name, email, custom_id").eq("custom_id", roll_clean))
@@ -169,7 +199,7 @@ async def join_classroom(
         create_res = sb.table("users").insert({
             "name": name.strip(),
             "email": email_clean,
-            "hashed_password": "dummy-password",
+            "hashed_password": LOCKED_PASSWORD_SENTINEL,
             "role": "student",
             "custom_id": roll_clean
         }).execute()
@@ -199,6 +229,10 @@ async def join_classroom(
 
         photo_bytes = await photo.read()
         audio_bytes = await audio.read()
+        if len(photo_bytes) > settings.MAX_IMAGE_UPLOAD_BYTES:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Photo exceeds 5 MB limit.")
+        if len(audio_bytes) > settings.MAX_AUDIO_UPLOAD_BYTES:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Audio exceeds 3 MB limit.")
 
         # Face extraction FIRST — we need the bounding box for MiniFASNet
         face_info = extract_face_info(photo_bytes)
@@ -307,7 +341,7 @@ async def join_classroom(
                 else:
                     raise HTTPException(
                         status_code=500,
-                        detail=f"Enrollment database error: {str(insert_err)[:200]}"
+                        detail="Could not complete classroom enrollment. Please try again."
                     )
     except HTTPException:
         raise

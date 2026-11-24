@@ -11,6 +11,7 @@ from infrastructure.database import get_db
 from domain.models.attendance import AttendanceRecord, Enrollment, Class, StudentBiometric, AttendanceSession
 from domain.models.user import User
 from core.config import settings
+from core.dependencies import require_roles
 from core.face_utils import encode_face_from_bytes, find_best_face_match, extract_face_info
 from core.voice_utils import encode_voice_from_bytes
 from core.anti_spoofing import detect_face_spoof, detect_voice_spoof
@@ -19,6 +20,18 @@ router = APIRouter()
 
 def get_supabase() -> Client:
     return create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY)
+
+
+def _assert_classroom_access(classroom: dict, current_user: User) -> None:
+    """Enforces object-level authorization: teachers may only operate on their assigned classrooms."""
+    if current_user.role == "admin":
+        return
+    assigned_teacher_id = str(classroom.get("teacher_id") or "")
+    if not assigned_teacher_id or assigned_teacher_id != str(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to access or modify attendance for this classroom.",
+        )
 
 
 # ── Manual Attendance Endpoints (with Classroom Membership Validation) ─────
@@ -31,16 +44,21 @@ class AttendanceCreate(BaseModel):
 
 
 @router.post("/")
-def mark_manual_attendance(data: AttendanceCreate, db: Session = Depends(get_db)):
+def mark_manual_attendance(
+    data: AttendanceCreate,
+    current_user: User = Depends(require_roles("teacher", "admin")),
+    db: Session = Depends(get_db),
+):
     """
-    Mark manual attendance with strict classroom membership verification.
+    Mark manual attendance with strict RBAC, classroom ownership, and membership verification.
     """
     sb = get_supabase()
 
-    # 1. Verify classroom exists
-    cls = sb.table("classes").select("id").eq("id", data.class_id).maybe_single().execute()
+    # 1. Verify classroom exists and caller owns it (or is admin)
+    cls = sb.table("classes").select("id, teacher_id").eq("id", data.class_id).maybe_single().execute()
     if not cls.data:
         raise HTTPException(status_code=404, detail="Classroom not found.")
+    _assert_classroom_access(cls.data, current_user)
 
     # 2. Strict Classroom Membership Check
     enrollment = sb.table("enrollments").select("id, status").eq("class_id", data.class_id).eq("student_id", data.student_id).eq("status", "active").maybe_single().execute()
@@ -105,25 +123,30 @@ def fetch_one(query):
 async def scan_face(
     class_id: str = Form(...),
     session_id: Optional[str] = Form(None),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_roles("teacher", "admin")),
 ):
     """
     Scans a webcam frame for classroom attendance.
     Strictly isolated:
-    1. Validates classroom existence and session ownership.
-    2. Retrieves active memberships for THIS classroom only.
-    3. Loads active biometric profiles from student_biometrics for ONLY those students.
-    4. Rejects frames with anti-spoofing presentation attack consensus or multiple competing faces.
-    5. Matches candidate against only classroom members.
-    6. Records attendance strictly for this classroom's session.
+    1. Enforces authenticated teacher/admin role and classroom ownership.
+    2. Validates classroom existence and session ownership.
+    3. Retrieves active memberships for THIS classroom only.
+    4. Loads active biometric profiles from student_biometrics for ONLY those students.
+    5. Rejects frames with anti-spoofing presentation attack consensus or multiple competing faces.
+    6. Matches candidate against only classroom members.
+    7. Records attendance strictly for this classroom's session.
     """
     file_bytes = await file.read()
+    if len(file_bytes) > settings.MAX_IMAGE_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Image upload exceeds 5 MB limit.")
     sb = get_supabase()
 
-    # 1. Validate Classroom
-    classroom = fetch_one(sb.table("classes").select("id, class_name").eq("id", class_id))
+    # 1. Validate Classroom & Instructor Ownership
+    classroom = fetch_one(sb.table("classes").select("id, class_name, teacher_id").eq("id", class_id))
     if not classroom:
         raise HTTPException(status_code=404, detail="Classroom not found.")
+    _assert_classroom_access(classroom, current_user)
     class_name = classroom["class_name"]
 
     # 2. Validate Session belongs strictly to this classroom
@@ -302,25 +325,30 @@ async def scan_face(
 async def scan_voice(
     class_id: str = Form(...),
     session_id: Optional[str] = Form(None),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_roles("teacher", "admin")),
 ):
     """
     Scans a microphone WAV clip for voiceprint attendance.
     Strictly isolated:
-    1. Validates classroom and session ownership.
-    2. Retrieves active memberships for THIS classroom only.
-    3. Loads voice templates from student_biometrics for ONLY those students.
-    4. Anti-replay verification.
-    5. Cosine matching against only classroom candidates.
-    6. Records attendance strictly for this classroom's session.
+    1. Enforces authenticated teacher/admin role and classroom ownership.
+    2. Validates classroom and session ownership.
+    3. Retrieves active memberships for THIS classroom only.
+    4. Loads voice templates from student_biometrics for ONLY those students.
+    5. Anti-replay verification.
+    6. Cosine matching against only classroom candidates.
+    7. Records attendance strictly for this classroom's session.
     """
     file_bytes = await file.read()
+    if len(file_bytes) > settings.MAX_AUDIO_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Audio upload exceeds 3 MB limit.")
     sb = get_supabase()
 
-    # 1. Validate Classroom
-    classroom = fetch_one(sb.table("classes").select("id, class_name").eq("id", class_id))
+    # 1. Validate Classroom & Instructor Ownership
+    classroom = fetch_one(sb.table("classes").select("id, class_name, teacher_id").eq("id", class_id))
     if not classroom:
         raise HTTPException(status_code=404, detail="Classroom not found.")
+    _assert_classroom_access(classroom, current_user)
     class_name = classroom["class_name"]
 
     # 2. Validate Session belongs strictly to this classroom
