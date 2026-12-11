@@ -7,6 +7,7 @@ import { CalendarCheck, ArrowRight, ArrowLeft, Clock, Layers } from "lucide-reac
 import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function NewSessionPage() {
   const router = useRouter();
@@ -107,18 +108,17 @@ export default function NewSessionPage() {
               <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
                 Target Classroom
               </label>
-              <select
+              <ThemedSelect
                 value={selectedClassId}
-                onChange={(e) => handleClassChange(e.target.value)}
-                required
-                className="w-full bg-white border border-[#D0D5DD] rounded-xl px-3.5 py-2.5 text-xs text-[#172B4D] focus:outline-none focus:border-[#176B5B] focus:ring-1 focus:ring-[#176B5B]"
-              >
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.class_name} (Code: {c.join_code})
-                  </option>
-                ))}
-              </select>
+                onChange={handleClassChange}
+                ariaLabel="Target classroom"
+                size="md"
+                options={classes.map((c) => ({
+                  value: c.id,
+                  label: `${c.class_name} (Code: ${c.join_code})`,
+                }))}
+                className="w-full"
+              />
             </div>
 
             <div>

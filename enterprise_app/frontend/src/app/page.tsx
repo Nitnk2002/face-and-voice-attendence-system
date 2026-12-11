@@ -19,12 +19,14 @@ import {
   UserCheck,
   ShieldAlert,
   Play,
+  Pause,
   Radio,
   Smartphone,
   ShieldBan,
 } from "lucide-react";
 import { PublicNavbar } from "@/components/layout/PublicNavbar";
 import { PublicFooter } from "@/components/layout/PublicFooter";
+import { BiometricPipelineDiagram } from "@/components/ui/BiometricPipelineDiagram";
 
 type SimMode = "face" | "voice" | "spoof";
 type RoleTab = "teacher" | "student" | "admin";
@@ -204,6 +206,7 @@ export default function HomePage() {
   const [simMode, setSimMode] = useState<SimMode>("face");
   const [spoofAttackActive, setSpoofAttackActive] = useState(false);
   const [isScanningPulse, setIsScanningPulse] = useState(false);
+  const [heroMotionPaused, setHeroMotionPaused] = useState(false);
   const [activeRoleTab, setActiveRoleTab] = useState<RoleTab>("teacher");
 
   const currentStudent = SAMPLE_STUDENTS[activeSimulatedStudent];
@@ -242,59 +245,50 @@ export default function HomePage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 lg:py-20 relative z-10">
             <div className="grid lg:grid-cols-12 gap-12 lg:gap-8 items-center">
               {/* Left Column: Headline, Copy & CTAs */}
-              <div className="lg:col-span-6 flex flex-col items-start text-left animate-fade-up">
+              <div className="lg:col-span-6 flex flex-col items-start text-left">
                 {/* Eyebrow Label */}
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E7F3EF] dark:bg-[#176B5B]/25 text-[#176B5B] dark:text-[#2DD4BF] text-xs font-bold tracking-wider uppercase mb-5 border border-[#176B5B]/25 dark:border-[#2DD4BF]/30">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#176B5B] dark:bg-[#2DD4BF] animate-pulse" />
+                <div className="ak-hero-line inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E7F3EF] dark:bg-[#176B5B]/25 text-[#176B5B] dark:text-[#2DD4BF] text-xs font-bold tracking-wider uppercase mb-5 border border-[#176B5B]/25 dark:border-[#2DD4BF]/30">
+                  <span className="relative w-2 h-2 rounded-full bg-[#176B5B] dark:bg-[#2DD4BF] ak-live-dot" />
                   SMART ATTENDANCE · BUILT FOR EDUCATION
                 </div>
 
-                {/* Main Headline */}
+                {/* Main Headline (Masked Line-by-Line Entrance, GPU Only) */}
                 <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-[#172B4D] dark:text-white tracking-tight leading-[1.12] mb-6">
-                  Attendance that knows it’s{" "}
-                  <span className="relative whitespace-nowrap">
-                    <span className="text-[#176B5B] dark:text-[#2DD4BF]">really you</span>
-                    <svg
-                      className="absolute -bottom-1 left-0 w-full text-[#176B5B]/35 dark:text-[#2DD4BF]/40 h-2"
-                      viewBox="0 0 100 20"
-                      preserveAspectRatio="none"
-                    >
-                      <path
-                        d="M0,15 Q50,0 100,15"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="5"
-                      />
-                    </svg>
+                  <span className="ak-line-mask">
+                    <span className="ak-hero-line">Attendance that knows</span>
+                  </span>{" "}
+                  <span className="ak-line-mask">
+                    <span className="ak-hero-line-2">
+                      it’s <span className="text-[#176B5B] dark:text-[#2DD4BF]">really you</span>.
+                    </span>
                   </span>
-                  .
                 </h1>
 
                 {/* Supporting Paragraph */}
-                <p className="text-base sm:text-lg text-[#667085] dark:text-slate-400 leading-relaxed mb-8 max-w-xl">
+                <p className="ak-hero-stagger-1 text-base sm:text-lg text-[#667085] dark:text-slate-400 leading-relaxed mb-8 max-w-xl">
                   Make classroom attendance faster, smarter, and more secure with 512-D facial
                   recognition, 16kHz voice verification, and multi-layer anti-spoofing defense.
                 </p>
 
                 {/* Primary & Secondary CTAs */}
-                <div className="flex flex-wrap items-center gap-3.5 w-full sm:w-auto mb-8">
+                <div className="ak-hero-stagger-2 flex flex-wrap items-center gap-3.5 w-full sm:w-auto mb-8">
                   <Link
                     href="/login"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#172B4D] dark:bg-[#176B5B] hover:bg-[#176B5B] dark:hover:bg-[#12584A] text-white text-sm font-semibold transition-all shadow-sm hover:-translate-y-0.5"
+                    className="ak-btn w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#172B4D] dark:bg-[#176B5B] hover:bg-[#176B5B] dark:hover:bg-[#12584A] text-white text-sm font-semibold shadow-sm"
                   >
-                    <span>Explore the Platform</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>Open Teacher Portal</span>
+                    <ArrowRight className="w-4 h-4 ak-arrow" />
                   </Link>
                   <Link
                     href="/how-it-works"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-[#D0D5DD] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#F2F4F2] dark:hover:bg-slate-800 text-[#172B4D] dark:text-slate-100 text-sm font-semibold transition-all shadow-2xs"
+                    className="ak-btn w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-[#D0D5DD] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#F2F4F2] dark:hover:bg-slate-800 text-[#172B4D] dark:text-slate-100 text-sm font-semibold shadow-2xs"
                   >
                     <span>See How It Works</span>
                   </Link>
                 </div>
 
                 {/* 3 Concise Trust Points */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-[#E5E9E6] dark:border-slate-800 w-full text-xs font-medium text-[#475569] dark:text-slate-300">
+                <div className="ak-hero-stagger-3 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-6 border-t border-[#E5E9E6] dark:border-slate-800 w-full text-xs font-medium text-[#475569] dark:text-slate-300">
                   <div className="flex items-center gap-2">
                     <div className="w-5 h-5 rounded-full bg-[#E7F3EF] dark:bg-[#176B5B]/25 text-[#176B5B] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -317,9 +311,9 @@ export default function HomePage() {
               </div>
 
               {/* Right Column: Interactive Biometric Kiosk Playground */}
-              <div className="lg:col-span-6 animate-fade-up">
+              <div className={`lg:col-span-6 ak-hero-settle ak-gpu-stage ${heroMotionPaused ? "ak-paused" : ""}`}>
                 <div
-                  className={`bg-white dark:bg-[#111921] rounded-2xl border shadow-xl overflow-hidden transition-all duration-300 ${
+                  className={`bg-white dark:bg-[#111921] rounded-2xl border shadow-xl overflow-hidden transition-colors duration-200 ${
                     spoofAttackActive
                       ? "border-[#E11D48] dark:border-rose-500 ring-2 ring-rose-500/20"
                       : "border-[#D0D5DD] dark:border-slate-800"
@@ -332,23 +326,34 @@ export default function HomePage() {
                       <div className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]" />
                       <div className="w-2.5 h-2.5 rounded-full bg-[#27C93F]" />
                       <span className="ml-2 text-xs font-mono text-slate-300">
-                        Interactive Biometric Playground
+                        Apni Kaksha · Live Kiosk Console
                       </span>
                     </div>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                        spoofAttackActive
-                          ? "bg-rose-500/20 text-rose-300 border-rose-400/40"
-                          : "bg-[#176B5B]/30 text-[#2DD4BF] border-[#2DD4BF]/30"
-                      }`}
-                    >
+                    <div className="flex items-center gap-2">
                       <span
-                        className={`w-1.5 h-1.5 rounded-full animate-ping ${
-                          spoofAttackActive ? "bg-rose-400" : "bg-[#2DD4BF]"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          spoofAttackActive
+                            ? "bg-rose-500/20 text-rose-300 border-rose-400/40"
+                            : "bg-[#176B5B]/30 text-[#2DD4BF] border-[#2DD4BF]/30"
                         }`}
-                      />
-                      {spoofAttackActive ? "SPOOF ALERT" : "LIVE KIOSK"}
-                    </span>
+                      >
+                        <span
+                          className={`relative w-1.5 h-1.5 rounded-full ak-live-dot ${
+                            spoofAttackActive ? "bg-rose-400" : "bg-[#2DD4BF]"
+                          }`}
+                        />
+                        {spoofAttackActive ? "SPOOF ALERT" : "LIVE KIOSK"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setHeroMotionPaused((p) => !p)}
+                        aria-label={heroMotionPaused ? "Resume kiosk scan animation" : "Pause kiosk scan animation"}
+                        title={heroMotionPaused ? "Resume animation" : "Pause animation"}
+                        className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center ak-btn"
+                      >
+                        {heroMotionPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Interactive Mode Tabs + Spoof Test Button */}
@@ -578,14 +583,14 @@ export default function HomePage() {
                         </div>
                         <div className="w-full bg-[#E2E8F0] dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ${
+                            className={`w-full h-full rounded-full ak-meter-fill ${
                               effectiveFaceScore > 85
                                 ? "bg-[#176B5B] dark:bg-[#2DD4BF]"
                                 : effectiveFaceScore > 70
                                 ? "bg-[#D97706]"
                                 : "bg-rose-500"
                             }`}
-                            style={{ width: `${effectiveFaceScore}%` }}
+                            style={{ transform: `scaleX(${effectiveFaceScore / 100})` }}
                           />
                         </div>
                       </div>
@@ -602,14 +607,14 @@ export default function HomePage() {
                         </div>
                         <div className="w-full bg-[#E2E8F0] dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ${
+                            className={`w-full h-full rounded-full ak-meter-fill ${
                               effectiveVoiceScore > 85
                                 ? "bg-[#176B5B] dark:bg-[#2DD4BF]"
                                 : effectiveVoiceScore > 70
                                 ? "bg-[#D97706]"
                                 : "bg-rose-500"
                             }`}
-                            style={{ width: `${effectiveVoiceScore}%` }}
+                            style={{ transform: `scaleX(${effectiveVoiceScore / 100})` }}
                           />
                         </div>
                       </div>
@@ -626,14 +631,14 @@ export default function HomePage() {
                         </div>
                         <div className="w-full bg-[#E2E8F0] dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 ${
+                            className={`w-full h-full rounded-full ak-meter-fill ${
                               effectiveLiveness > 85
                                 ? "bg-[#16845B] dark:bg-emerald-400"
                                 : effectiveLiveness > 50
                                 ? "bg-[#D97706]"
                                 : "bg-rose-500"
                             }`}
-                            style={{ width: `${effectiveLiveness}%` }}
+                            style={{ transform: `scaleX(${effectiveLiveness / 100})` }}
                           />
                         </div>
                       </div>
@@ -643,7 +648,7 @@ export default function HomePage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] font-medium text-[#667085] dark:text-slate-400 flex items-center gap-1.5">
                         <Activity className="w-3.5 h-3.5 text-[#176B5B] dark:text-[#2DD4BF]" />
-                        <span>Inspect live student check-in:</span>
+                        <span>Inspect student check-in:</span>
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {SAMPLE_STUDENTS.map((s, idx) => (
@@ -651,7 +656,7 @@ export default function HomePage() {
                             key={s.roll}
                             type="button"
                             onClick={() => handleSelectStudent(idx)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                            className={`ak-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
                               activeSimulatedStudent === idx && !spoofAttackActive
                                 ? "bg-[#172B4D] dark:bg-[#176B5B] text-white shadow-xs"
                                 : "bg-[#EAECE9] dark:bg-slate-800 text-[#475569] dark:text-slate-300 hover:bg-[#DCDFD9] dark:hover:bg-slate-700"
@@ -662,12 +667,6 @@ export default function HomePage() {
                         ))}
                       </div>
                     </div>
-                  </div>
-
-                  {/* Demo Data Disclaimer */}
-                  <div className="px-4 py-2.5 bg-[#F1F3F5] dark:bg-[#0D141C] border-t border-[#E5E9E6] dark:border-slate-800 text-[11px] text-[#667085] dark:text-slate-400 text-center flex items-center justify-center gap-1.5 font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#176B5B] dark:bg-[#2DD4BF]" />
-                    <span>Interactive kiosk preview · Click tabs, students, or Spoof Test above</span>
                   </div>
                 </div>
               </div>
@@ -722,6 +721,13 @@ export default function HomePage() {
               })}
             </div>
           </div>
+        </section>
+
+        {/* ========================================================================= */}
+        {/* SECTION 3B: Interactive Parallel-Lanes Biometric Pipeline Diagram */}
+        {/* ========================================================================= */}
+        <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <BiometricPipelineDiagram />
         </section>
 
         {/* ========================================================================= */}

@@ -65,7 +65,7 @@ export function PublicNavbar() {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`transition-colors py-1 ${
+                className={`ak-link transition-colors py-1 ${
                   isActive
                     ? "text-[#176B5B] dark:text-[#2DD4BF] font-semibold border-b-2 border-[#176B5B] dark:border-[#2DD4BF]"
                     : "hover:text-[#172B4D] dark:hover:text-slate-100"

@@ -7,6 +7,7 @@ import { User, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "lucide-r
 import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -109,15 +110,18 @@ export default function EditUserPage({ params }: PageProps) {
           <form onSubmit={handleUpdate} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">Role</label>
-              <select
+              <ThemedSelect
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="w-full bg-white border border-[#D0D5DD] rounded-xl px-3.5 py-2.5 text-xs text-[#172B4D] focus:outline-none focus:border-[#176B5B]"
-              >
-                <option value="student">Student</option>
-                <option value="teacher">Faculty / Teacher</option>
-                <option value="admin">Administrator</option>
-              </select>
+                onChange={setRole}
+                ariaLabel="User role"
+                size="md"
+                options={[
+                  { value: "student", label: "Student" },
+                  { value: "teacher", label: "Faculty / Teacher" },
+                  { value: "admin", label: "Administrator" },
+                ]}
+                className="w-full"
+              />
             </div>
 
             <div>

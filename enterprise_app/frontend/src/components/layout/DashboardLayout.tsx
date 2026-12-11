@@ -118,8 +118,40 @@ export function DashboardLayout({ children, role, title }: DashboardLayoutProps)
     };
 
     verifySession();
+
+    const enforceAuthOnNavigation = (event?: Event) => {
+      if (typeof window === "undefined") return;
+      const persisted = Boolean((event as PageTransitionEvent | undefined)?.persisted);
+      const hasRoleCookie = document.cookie.split(";").some((c) => c.trim().startsWith("apni_portal_role="));
+      if (!getAccessToken() || !hasRoleCookie) {
+        setAuthorized(false);
+        clearPortalSession();
+        window.location.replace(getLoginPathForRole(role));
+        return;
+      }
+      if (persisted) {
+        setAuthorized(false);
+        verifySession();
+      }
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "access_token" && !e.newValue) {
+        setAuthorized(false);
+        clearPortalSession();
+        window.location.replace(getLoginPathForRole(role));
+      }
+    };
+
+    window.addEventListener("pageshow", enforceAuthOnNavigation);
+    window.addEventListener("popstate", enforceAuthOnNavigation);
+    window.addEventListener("storage", handleStorage);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("pageshow", enforceAuthOnNavigation);
+      window.removeEventListener("popstate", enforceAuthOnNavigation);
+      window.removeEventListener("storage", handleStorage);
     };
   }, [role, pathname, router]);
 

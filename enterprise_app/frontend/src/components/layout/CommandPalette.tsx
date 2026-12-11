@@ -102,7 +102,7 @@ export function CommandPalette({ role, isOpen, onClose }: CommandPaletteProps) {
         onSelect: async () => {
           onClose();
           await logoutSession();
-          window.location.href = getLoginPathForRole(role);
+          window.location.replace(getLoginPathForRole(role));
         },
       },
     ];

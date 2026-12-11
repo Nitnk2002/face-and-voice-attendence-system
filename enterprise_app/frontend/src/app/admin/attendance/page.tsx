@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function AdminAttendancePage() {
   const [records, setRecords] = useState<any[]>([]);
@@ -97,18 +98,17 @@ export default function AdminAttendancePage() {
             className="w-full sm:w-72"
           />
 
-          <select
+          <ThemedSelect
             value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="bg-[#F8F9F7] border border-[#D0D5DD] rounded-xl px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:border-[#176B5B]"
-          >
-            <option value="all">All Course Sections</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.class_name}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedClass}
+            ariaLabel="Filter by course section"
+            variant="subtle"
+            options={[
+              { value: "all", label: "All Course Sections" },
+              ...classes.map((c) => ({ value: c.id, label: c.class_name })),
+            ]}
+            className="min-w-[180px]"
+          />
         </div>
 
         <div className="text-xs text-[#667085]">

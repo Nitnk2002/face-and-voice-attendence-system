@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function ReviewStudentsPage() {
   const [enrollments, setEnrollments] = useState<any[]>([]);
@@ -122,17 +123,17 @@ export default function ReviewStudentsPage() {
       <div className="bg-white rounded-2xl border border-[#E5E9E6] p-4 mb-6 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
           {classes.length > 0 && (
-            <select
+            <ThemedSelect
               value={selectedClassId}
-              onChange={(e) => handleClassChange(e.target.value)}
-              className="bg-white border border-[#176B5B] rounded-xl px-3 py-2 text-xs font-bold text-[#176B5B] focus:outline-none w-full sm:w-auto"
-            >
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Class: {c.class_name} ({c.join_code})
-                </option>
-              ))}
-            </select>
+              onChange={handleClassChange}
+              ariaLabel="Filter students by classroom"
+              variant="accent"
+              options={classes.map((c) => ({
+                value: c.id,
+                label: `Class: ${c.class_name} (${c.join_code})`,
+              }))}
+              className="w-full sm:w-auto min-w-[200px]"
+            />
           )}
           <SearchInput
             placeholder="Search by student name or roll ID..."

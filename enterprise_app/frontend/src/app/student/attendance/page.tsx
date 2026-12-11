@@ -7,6 +7,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function StudentAttendancePage() {
   const [records, setRecords] = useState<any[]>([]);
@@ -48,18 +49,17 @@ export default function StudentAttendancePage() {
       <div className="bg-white rounded-2xl border border-[#E5E9E6] p-4 mb-6 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="text-xs font-semibold text-[#667085]">Filter by course:</span>
-          <select
+          <ThemedSelect
             value={selectedClass}
-            onChange={(e) => setSelectedClass(e.target.value)}
-            className="bg-[#F8F9F7] border border-[#D0D5DD] rounded-xl px-3 py-1.5 text-xs font-semibold text-[#172B4D] focus:outline-none focus:border-[#176B5B]"
-          >
-            <option value="all">All Enrolled Courses</option>
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.class_name}
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedClass}
+            ariaLabel="Filter by course"
+            variant="subtle"
+            options={[
+              { value: "all", label: "All Enrolled Courses" },
+              ...classes.map((c) => ({ value: c.id, label: c.class_name })),
+            ]}
+            className="min-w-[180px]"
+          />
         </div>
 
         <div className="text-xs text-[#667085]">

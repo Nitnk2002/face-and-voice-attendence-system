@@ -89,7 +89,7 @@ export function Sidebar({
       onLogout();
     } else {
       await logoutSession();
-      window.location.href = getLoginPathForRole(role);
+      window.location.replace(getLoginPathForRole(role));
     }
   };
 

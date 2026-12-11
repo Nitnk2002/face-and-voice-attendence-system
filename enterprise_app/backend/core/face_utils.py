@@ -5,6 +5,8 @@ with adaptive low-light enhancement, soft-blur restoration, and multi-scale fall
 """
 import io
 import logging
+import os
+from types import SimpleNamespace
 import numpy as np
 from functools import lru_cache
 
@@ -71,25 +73,171 @@ def sharpen_soft_blur(img: np.ndarray) -> np.ndarray:
         return img
 
 
+# ── Direct ONNX Runtime Buffalo_SC Fallback (No C++ build deps) ─
+_ARCFACE_DST = np.array(
+    [
+        [38.2946, 51.6963],
+        [73.5318, 51.5014],
+        [56.0252, 71.7366],
+        [41.5493, 92.3655],
+        [70.7299, 92.2041],
+    ],
+    dtype=np.float32,
+)
+
+
+def _find_buffalo_sc_dir() -> str | None:
+    """Locate det_500m.onnx and w600k_mbf.onnx in backend models or ~/.insightface."""
+    candidates = [
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "buffalo_sc"),
+        os.path.expanduser(os.path.join("~", ".insightface", "models", "buffalo_sc")),
+    ]
+    for d in candidates:
+        if os.path.isfile(os.path.join(d, "det_500m.onnx")) and os.path.isfile(os.path.join(d, "w600k_mbf.onnx")):
+            return d
+    return None
+
+
+def _nms_boxes(dets: np.ndarray, thresh: float = 0.4) -> list[int]:
+    """Standard greedy NMS over [x1, y1, x2, y2, score] rows."""
+    x1, y1, x2, y2, scores = dets[:, 0], dets[:, 1], dets[:, 2], dets[:, 3], dets[:, 4]
+    areas = (x2 - x1 + 1.0) * (y2 - y1 + 1.0)
+    order = scores.argsort()[::-1]
+    keep = []
+    while order.size > 0:
+        i = int(order[0])
+        keep.append(i)
+        xx1 = np.maximum(x1[i], x1[order[1:]])
+        yy1 = np.maximum(y1[i], y1[order[1:]])
+        xx2 = np.minimum(x2[i], x2[order[1:]])
+        yy2 = np.minimum(y2[i], y2[order[1:]])
+        w = np.maximum(0.0, xx2 - xx1 + 1.0)
+        h = np.maximum(0.0, yy2 - yy1 + 1.0)
+        inter = w * h
+        ovr = inter / (areas[i] + areas[order[1:]] - inter + 1e-8)
+        order = order[np.where(ovr <= thresh)[0] + 1]
+    return keep
+
+
+class _OnnxBuffaloSCApp:
+    """Drop-in SCRFD + 512-D ArcFace runner via onnxruntime + OpenCV (Python 3.13+ safe)."""
+
+    def __init__(self, model_dir: str, det_thresh: float = 0.25, det_size: tuple[int, int] = (640, 640)):
+        import onnxruntime as ort
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2
+        self.det_sess = ort.InferenceSession(os.path.join(model_dir, "det_500m.onnx"), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.rec_sess = ort.InferenceSession(os.path.join(model_dir, "w600k_mbf.onnx"), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.det_input = self.det_sess.get_inputs()[0].name
+        self.rec_input = self.rec_sess.get_inputs()[0].name
+        self.det_thresh = det_thresh
+        self.det_size = det_size
+        self._center_cache: dict[tuple[int, int, int], np.ndarray] = {}
+
+    def _detect(self, img: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        in_w, in_h = self.det_size
+        im_h, im_w = img.shape[:2]
+        im_ratio = im_h / float(im_w)
+        model_ratio = in_h / float(in_w)
+        if im_ratio > model_ratio:
+            new_h = in_h
+            new_w = int(new_h / im_ratio)
+        else:
+            new_w = in_w
+            new_h = int(new_w * im_ratio)
+        det_scale = float(new_h) / im_h
+        resized = cv2.resize(img, (new_w, new_h))
+        det_img = np.zeros((in_h, in_w, 3), dtype=np.uint8)
+        det_img[:new_h, :new_w, :] = resized
+
+        blob = cv2.dnn.blobFromImage(det_img, 1.0 / 128.0, (in_w, in_h), (127.5, 127.5, 127.5), swapRB=True)
+        outputs = self.det_sess.run(None, {self.det_input: blob})
+
+        strides = (8, 16, 32)
+        fmc = 3
+        scores_list, bboxes_list, kpss_list = [], [], []
+        for idx, stride in enumerate(strides):
+            scores = outputs[idx].reshape(-1)
+            bbox_preds = outputs[idx + fmc] * stride
+            kps_preds = outputs[idx + fmc * 2] * stride
+            fh, fw = in_h // stride, in_w // stride
+            key = (fh, fw, stride)
+            if key not in self._center_cache:
+                centers = np.stack(np.mgrid[:fh, :fw][::-1], axis=-1).astype(np.float32) * stride
+                centers = np.stack([centers, centers], axis=-2).reshape((-1, 2))
+                self._center_cache[key] = centers
+            anchor_centers = self._center_cache[key]
+
+            pos = np.where(scores >= self.det_thresh)[0]
+            if pos.size == 0:
+                continue
+            cx, cy = anchor_centers[pos, 0], anchor_centers[pos, 1]
+            bp = bbox_preds[pos]
+            bboxes = np.stack([cx - bp[:, 0], cy - bp[:, 1], cx + bp[:, 2], cy + bp[:, 3]], axis=-1)
+            kp = kps_preds[pos].reshape((-1, 5, 2))
+            kpss = kp + anchor_centers[pos][:, None, :]
+            scores_list.append(scores[pos])
+            bboxes_list.append(bboxes)
+            kpss_list.append(kpss)
+
+        if not scores_list:
+            return np.zeros((0, 5), dtype=np.float32), np.zeros((0, 5, 2), dtype=np.float32)
+
+        all_scores = np.concatenate(scores_list)[:, None]
+        all_bboxes = np.concatenate(bboxes_list) / det_scale
+        all_kpss = np.concatenate(kpss_list) / det_scale
+        dets = np.hstack([all_bboxes, all_scores]).astype(np.float32)
+        order = dets[:, 4].argsort()[::-1]
+        dets = dets[order]
+        all_kpss = all_kpss[order]
+        keep = _nms_boxes(dets, 0.4)
+        return dets[keep], all_kpss[keep]
+
+    def get(self, img: np.ndarray):
+        if not _CV2_OK or img is None or img.size == 0:
+            return []
+        dets, kpss = self._detect(img)
+        results = []
+        for i in range(dets.shape[0]):
+            kps = kpss[i].astype(np.float32)
+            M, _ = cv2.estimateAffinePartial2D(kps, _ARCFACE_DST, method=cv2.LMEDS)
+            if M is None:
+                continue
+            aligned = cv2.warpAffine(img, M, (112, 112), borderValue=0.0)
+            rec_blob = cv2.dnn.blobFromImage(aligned, 1.0 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True)
+            emb = self.rec_sess.run(None, {self.rec_input: rec_blob})[0][0].astype(np.float32)
+            results.append(SimpleNamespace(bbox=dets[i, :4], det_score=float(dets[i, 4]), kps=kps, embedding=emb))
+        return results
+
+
 # ── InsightFace ArcFace Model Singleton ───────────────────────
 @lru_cache(maxsize=1)
 def _get_insightface_app():
     """
     Initializes and caches the InsightFace FaceAnalysis engine.
     Uses 'buffalo_sc' pack: lightweight SCRFD face detector + MobileFaceNet ArcFace (512-D).
-    Configured with det_thresh=0.25 to detect faces in dim lighting and cluttered backgrounds.
+    Falls back to pure onnxruntime buffalo_sc runner when insightface package is unavailable.
     """
-    if not _INSIGHTFACE_OK:
-        return None
-    try:
-        app = FaceAnalysis(name="buffalo_sc", providers=["CPUExecutionProvider"])
-        # det_thresh=0.25 allows robust detection in poor/dim lighting and difficult angles
-        app.prepare(ctx_id=0, det_size=(640, 640), det_thresh=0.25)
-        logger.info("InsightFace (SCRFD + ArcFace) initialized with det_thresh=0.25.")
-        return app
-    except Exception as e:
-        logger.error("Failed to initialize InsightFace engine: %s", e)
-        return None
+    if _INSIGHTFACE_OK:
+        try:
+            app = FaceAnalysis(name="buffalo_sc", providers=["CPUExecutionProvider"])
+            # det_thresh=0.25 allows robust detection in poor/dim lighting and difficult angles
+            app.prepare(ctx_id=0, det_size=(640, 640), det_thresh=0.25)
+            logger.info("InsightFace (SCRFD + ArcFace) initialized with det_thresh=0.25.")
+            return app
+        except Exception as e:
+            logger.error("Failed to initialize InsightFace engine: %s", e)
+
+    model_dir = _find_buffalo_sc_dir()
+    if model_dir:
+        try:
+            app = _OnnxBuffaloSCApp(model_dir=model_dir, det_thresh=0.25, det_size=(640, 640))
+            logger.info("Direct ONNX buffalo_sc (SCRFD + 512-D ArcFace) initialized from %s.", model_dir)
+            return app
+        except Exception as e:
+            logger.error("Failed to initialize direct ONNX buffalo_sc engine: %s", e)
+    return None
 
 
 # ── Helper: Decode Image Bytes to BGR Numpy Array ─────────────

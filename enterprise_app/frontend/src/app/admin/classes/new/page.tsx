@@ -7,6 +7,7 @@ import { Building2, ArrowLeft, ArrowRight, CheckCircle2, AlertCircle } from "luc
 import { authFetch } from "@/lib/api";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function NewClassroomPage() {
   const router = useRouter();
@@ -113,18 +114,20 @@ export default function NewClassroomPage() {
             <label className="block text-xs font-semibold text-[#172B4D] mb-1.5">
               Faculty Lead (Assigned Teacher)
             </label>
-            <select
+            <ThemedSelect
               value={teacherId}
-              onChange={(e) => setTeacherId(e.target.value)}
-              className="w-full bg-white border border-[#D0D5DD] rounded-xl px-3.5 py-2.5 text-xs text-[#172B4D] focus:outline-none focus:border-[#176B5B]"
-            >
-              <option value="">Unassigned (None)</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.email})
-                </option>
-              ))}
-            </select>
+              onChange={setTeacherId}
+              ariaLabel="Faculty Lead"
+              size="md"
+              options={[
+                { value: "", label: "Unassigned (None)" },
+                ...teachers.map((t) => ({
+                  value: t.id,
+                  label: `${t.name} (${t.email})`,
+                })),
+              ]}
+              className="w-full"
+            />
             <span className="text-[11px] text-[#667085] mt-1 block">
               Designate the primary instructor who conducts biometric attendance for this section.
             </span>

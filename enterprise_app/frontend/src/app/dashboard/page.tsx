@@ -19,6 +19,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function TeacherDashboard() {
   const [students, setStudents] = useState<any[]>([]);
@@ -198,24 +199,23 @@ export default function TeacherDashboard() {
           <div className="flex items-center gap-2.5">
             {/* Classroom Switcher Dropdown */}
             {classList.length > 0 && (
-              <select
+              <ThemedSelect
                 value={classId}
-                onChange={(e) => {
-                  const target = classList.find((c) => c.id === e.target.value);
+                ariaLabel="Switch classroom"
+                onChange={(val) => {
+                  const target = classList.find((c) => c.id === val);
                   if (target) {
                     setClassId(target.id);
                     setClassName(target.class_name);
                     fetchStudentsForClass(target.id);
                   }
                 }}
-                className="bg-white border border-[#D0D5DD] rounded-xl px-3 py-2 text-xs font-semibold text-[#172B4D] focus:outline-none focus:border-[#176B5B]"
-              >
-                {classList.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.class_name} ({c.join_code})
-                  </option>
-                ))}
-              </select>
+                options={classList.map((c) => ({
+                  value: c.id,
+                  label: `${c.class_name} (${c.join_code})`,
+                }))}
+                className="min-w-[180px]"
+              />
             )}
 
             <button

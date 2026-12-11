@@ -28,6 +28,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ThemedSelect } from "@/components/ui/ThemedSelect";
 
 export default function TakeAttendancePage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -668,34 +669,31 @@ export default function TakeAttendancePage() {
           <div className="flex flex-wrap items-center gap-2">
             {/* Classroom Selector (Strict Isolation) */}
             {classes.length > 0 && (
-              <select
+              <ThemedSelect
                 value={classId}
-                onChange={(e) => handleClassChange(e.target.value)}
-                aria-label="Select classroom"
-                className="bg-white dark:bg-[#111921] border border-[#176B5B] dark:border-[#2DD4BF]/50 rounded-xl px-3 py-2 text-xs font-bold text-[#176B5B] dark:text-[#2DD4BF] focus:outline-none"
-              >
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Class: {c.class_name} ({c.join_code})
-                  </option>
-                ))}
-              </select>
+                onChange={handleClassChange}
+                ariaLabel="Select classroom"
+                variant="accent"
+                options={classes.map((c) => ({
+                  value: c.id,
+                  label: `Class: ${c.class_name} (${c.join_code})`,
+                }))}
+                className="min-w-[200px]"
+              />
             )}
 
             {/* Session Selector */}
             {sessions.length > 0 && (
-              <select
+              <ThemedSelect
                 value={selectedSessionId}
-                onChange={(e) => setSelectedSessionId(e.target.value)}
-                aria-label="Select attendance session"
-                className="bg-white dark:bg-[#111921] border border-[#D0D5DD] dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-[#172B4D] dark:text-slate-200 focus:outline-none focus:border-[#176B5B]"
-              >
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    Session: {formatSessionLabel(s)}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedSessionId}
+                ariaLabel="Select attendance session"
+                options={sessions.map((s) => ({
+                  value: s.id,
+                  label: `Session: ${formatSessionLabel(s)}`,
+                }))}
+                className="min-w-[190px]"
+              />
             )}
 
             <button
@@ -733,7 +731,7 @@ export default function TakeAttendancePage() {
             </div>
 
             {/* Video Viewport with Interactive Biometric HUD */}
-            <div className="relative aspect-[4/3] bg-[#090F15] rounded-xl overflow-hidden border border-[#D0D5DD] dark:border-slate-700 mb-5 flex items-center justify-center shadow-inner">
+            <div className="relative aspect-[4/3] bg-[#090F15] rounded-xl overflow-hidden border border-[#D0D5DD] dark:border-slate-700 mb-5 flex items-center justify-center shadow-inner ak-gpu-stage">
               <video
                 ref={videoRef}
                 autoPlay
@@ -963,9 +961,9 @@ export default function TakeAttendancePage() {
 
           <div className="w-full bg-[#EAECE9] dark:bg-slate-800 h-2 rounded-full overflow-hidden mb-4 flex">
             <div
-              className="bg-[#16845B] dark:bg-[#2DD4BF] h-full transition-all duration-500"
+              className="w-full bg-[#16845B] dark:bg-[#2DD4BF] h-full ak-meter-fill"
               style={{
-                width: `${totalCount > 0 ? (presentCount / totalCount) * 100 : 0}%`,
+                transform: `scaleX(${totalCount > 0 ? presentCount / totalCount : 0})`,
               }}
             />
           </div>
