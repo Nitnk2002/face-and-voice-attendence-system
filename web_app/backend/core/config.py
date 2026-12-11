@@ -1,3 +1,4 @@
+import re
 from typing import List
 from pydantic import field_validator
 from pydantic_settings import BaseSettings
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
 
     # Explicit CORS allowlist (comma-separated origins; never wildcard with credentials)
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # Optional regex for Vercel production/preview origins of this project
+    ALLOWED_ORIGIN_REGEX: str = (
+        r"^https://(apni-kaksha|face-and-voice-attendence-system)(-[a-zA-Z0-9-]+)?\.vercel\.app$"
+    )
 
     # Database
     DATABASE_URL: str = "postgresql+pg8000://postgres:postgres@localhost:5432/apni_kaksha"
@@ -61,6 +66,20 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> List[str]:
         return [o.strip().rstrip("/") for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+
+    def is_origin_allowed(self, origin: str) -> bool:
+        clean = (origin or "").strip().rstrip("/")
+        if not clean:
+            return False
+        if clean in self.allowed_origins_list:
+            return True
+        pattern = (self.ALLOWED_ORIGIN_REGEX or "").strip()
+        if pattern:
+            try:
+                return bool(re.fullmatch(pattern, clean))
+            except re.error:
+                return False
+        return False
 
     @property
     def effective_cookie_secure(self) -> bool:

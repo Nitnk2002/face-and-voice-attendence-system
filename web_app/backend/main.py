@@ -32,6 +32,7 @@ except Exception as model_err:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
+    allow_origin_regex=settings.ALLOWED_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
@@ -60,7 +61,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
     }
-    if origin and origin in settings.allowed_origins_list:
+    if origin and settings.is_origin_allowed(origin):
         headers["access-control-allow-origin"] = origin
         headers["access-control-allow-credentials"] = "true"
         headers["vary"] = "Origin"

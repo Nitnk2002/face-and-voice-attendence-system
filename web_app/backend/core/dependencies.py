@@ -42,7 +42,7 @@ def verify_csrf_protection(request: Request) -> None:
         origin = _extract_origin_from_referer(request.headers.get("referer")) or ""
 
     if origin:
-        if origin not in settings.allowed_origins_list:
+        if not settings.is_origin_allowed(origin):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="CSRF validation failed: untrusted request origin.",
