@@ -5,12 +5,12 @@ echo   Starting Face ^& Voice Attendance System
 echo ========================================================
 
 echo 1. Launching Backend Server (FastAPI on 0.0.0.0:8000)...
-start "Backend (FastAPI)" cmd /k "cd /d "%~dp0enterprise_app\backend" && .\venv\Scripts\python.exe -m uvicorn main:app --reload --host 0.0.0.0 --port 8000"
+start "Backend (FastAPI)" cmd /k "cd /d "%~dp0web_app\backend" && python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000"
 
 timeout /t 3 /nobreak >nul
 
 echo 2. Launching Frontend Server (Next.js on 0.0.0.0:3000)...
-start "Frontend (Next.js)" cmd /k "cd /d "%~dp0enterprise_app\frontend" && npm run dev"
+start "Frontend (Next.js)" cmd /k "cd /d "%~dp0web_app\frontend" && npm run dev"
 
 echo.
 echo ========================================================

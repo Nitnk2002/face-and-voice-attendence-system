@@ -23,7 +23,7 @@ dist/
 *.pem
 *.key
 backups/
-enterprise_app/backend/backups/
+web_app/backend/backups/
 
 # OS & IDE
 .vscode/

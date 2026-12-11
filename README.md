@@ -29,7 +29,7 @@
 
 ```text
 FACE AND VOICE ATTENDENCE SYSTEM/
-├── enterprise_app/
+├── web_app/
 │   ├── frontend/                          # Active Next.js 16 + React 19 + Tailwind v4 App (Vercel)
 │   │   ├── src/
 │   │   │   ├── app/
@@ -47,7 +47,7 @@ FACE AND VOICE ATTENDENCE SYSTEM/
 │   │   │   │   ├── api.ts                 # Centralized authFetch, auto refresh & portal routing helpers
 │   │   │   │   ├── audioRecorder.ts       # 16 kHz mono WAV browser recorder (Web Audio API)
 │   │   │   │   └── supabase.ts            # Read-only Realtime subscription client
-│   │   │   └── middleware.ts              # Edge route protection across Admin/Teacher/Student portals
+│   │   │   └── proxy.ts                   # Edge route protection across Admin/Teacher/Student portals
 │   │   └── next.config.ts                 # Security headers, DEV_ORIGINS & API rewrites
 │   │
 │   └── backend/                           # Active FastAPI + SQLAlchemy + InsightFace API (Render)
@@ -60,7 +60,6 @@ FACE AND VOICE ATTENDENCE SYSTEM/
 │       ├── scripts/                       # Pre-migration backup & verification utilities
 │       └── tests/                         # Automated security, RBAC, IDOR, CSRF & audit-chain tests
 │
-├── archive/                               # Archived legacy Streamlit (app/) & Flask (landing/) prototypes
 ├── start_project.bat                      # Windows quick launcher for FastAPI + Next.js
 └── README.md
 ```
@@ -94,11 +93,11 @@ cd face-and-voice-attendence-system
 
 ### 2. Configure & Start the Backend (`FastAPI`)
 ```powershell
-cd enterprise_app/backend
+cd web_app/backend
 pip install -r requirements.txt
 ```
 
-Create `enterprise_app/backend/.env`:
+Create `web_app/backend/.env`:
 ```env
 APP_ENV=development
 SECRET_KEY=<generate-a-strong-32+-char-random-secret>
@@ -126,11 +125,11 @@ API Swagger Docs: `http://localhost:8000/docs`
 
 ### 3. Configure & Start the Frontend (`Next.js 16`)
 ```powershell
-cd enterprise_app/frontend
+cd web_app/frontend
 npm install
 ```
 
-Create `enterprise_app/frontend/.env.local`:
+Create `web_app/frontend/.env.local`:
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-supabase-anon-key>
@@ -143,6 +142,24 @@ Start the development server:
 npm run dev
 ```
 Open **`http://localhost:3000`** in your browser.
+
+---
+
+## ☁️ Production Deployment (Vercel + Render)
+
+To prevent **"Backend connecting or sleeping"** or CORS/cookie issues after deploying:
+
+1. **Render (FastAPI Backend — Root Directory: `web_app/backend`):**
+   - `APP_ENV=production`
+   - `COOKIE_SECURE=true`
+   - `COOKIE_SAMESITE=none`
+   - `ALLOWED_ORIGINS=https://your-app.vercel.app` *(exact HTTPS origin, no trailing slash)*
+   - Health Check Path: `/api/health`
+2. **Vercel (Next.js Frontend — Root Directory: `web_app/frontend`):**
+   - `NEXT_PUBLIC_API_URL=https://your-backend.onrender.com`
+   - `BACKEND_URL=https://your-backend.onrender.com`
+3. **Keep Render Free Instance Awake (Optional):**
+   - Set GitHub Repository Variable `RENDER_HEALTH_URL=https://your-backend.onrender.com/api/health` under **Settings → Secrets and variables → Actions → Variables** so [.github/workflows/keep-backend-awake.yml](.github/workflows/keep-backend-awake.yml) pings it every 12 minutes.
 
 ---
 
@@ -166,14 +183,14 @@ Open **`http://localhost:3000`** in your browser.
 
 ### Backend Security, RBAC, IDOR & Audit Tests
 ```powershell
-cd enterprise_app/backend
+cd web_app/backend
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 *(Verifies portal-enforced login, RBAC, cross-class IDOR rejection, `HttpOnly` refresh rotation, CSRF origin validation, rate limiting, closed-session guards, migration/rollback, and SHA-256 audit-chain tamper detection — 20/20 tests passing.)*
 
 ### Frontend Type Check & Production Build
 ```powershell
-cd enterprise_app/frontend
+cd web_app/frontend
 npx tsc --noEmit
 npm run build
 ```

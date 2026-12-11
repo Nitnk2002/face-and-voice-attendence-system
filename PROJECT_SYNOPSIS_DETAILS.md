@@ -111,7 +111,7 @@ Apni Kaksha follows a **Three-Tier Layered Web Architecture**:
 ## 6. Expected Outcomes & Deliverables
 
 ### 6.1 Technical Deliverables
-- Production-ready **Apni Kaksha** full-stack web application (`enterprise_app/frontend` & `enterprise_app/backend`).
+- Production-ready **Apni Kaksha** full-stack web application (`web_app/frontend` & `web_app/backend`).
 - Normalized PostgreSQL schema, idempotent migration scripts, pre-migration backup, and rollback scripts.
 - Interactive OpenAPI / Swagger API v1 documentation (`/docs` in dev mode) and deployment configuration for Vercel, Render, and Supabase.
 
@@ -119,7 +119,7 @@ Apni Kaksha follows a **Three-Tier Layered Web Architecture**:
 - IIST CS 706 Project Synopsis (`IIST_CS706_Project_Synopsis_Apni_Kaksha.docx`).
 - 6-Page IEEE Format Research Paper (`Apni_Kaksha_IEEE_Research_Paper.docx`).
 - Interactive Project Presentation (`Apni_Kaksha_Interactive_Presentation.pptx`) & Audio Showcase Video (`apni_kaksha_showcase.mp4`).
-- Security Audit Report, Architecture Redesign Plan, and Automated Test Suite (`enterprise_app/backend/tests/`).
+- Security Audit Report, Architecture Redesign Plan, and Automated Test Suite (`web_app/backend/tests/`).
 
 ### 6.3 Expected Project Outcomes
 - Cuts per-lecture attendance overhead by ~65% (from ~11.3 min to ~3.8 min in a 90-student class at 2.5 s scan cadence).
